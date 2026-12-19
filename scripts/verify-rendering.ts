@@ -3,6 +3,7 @@ import { Vec2, Aabb, Transform } from '../src/compose/geometry'
 import {
   ArrowHeadStyle,
   ArrowShape,
+  LineShape,
   QuadBezShape
 } from '../src/compose/shapes/shape'
 import {
@@ -11,6 +12,7 @@ import {
 } from '../src/compose/style/options'
 import { ShapeStroke } from '../src/engine/strokes/shapestroke'
 import { VectorImageStroke } from '../src/engine/strokes/imagestroke'
+import { StrokeStore } from '../src/engine/store/store'
 import {
   applyDocumentTransform,
   selectionPreviewDocOffset
@@ -36,6 +38,25 @@ rough.stroke_width = 6
 rough.seed = 42
 const smoothStyle = { stroke: smooth, rough, roughEnabled: false }
 const roughStyle = { stroke: smooth, rough, roughEnabled: true }
+
+// Rectangle and polygon selection match Rnote's hitbox-containment semantics:
+// touching only part of a stroke is not enough to select it.
+const selectionStore = new StrokeStore()
+const selectableLine = new ShapeStroke(
+  [new LineShape(new Vec2(20, 20), new Vec2(30, 30))],
+  { smooth, rough, roughEnabled: false }
+)
+const selectableId = selectionStore.addStroke(selectableLine)
+assert.deepEqual(selectionStore.hitTestAabb(Aabb.new(new Vec2(25, 25), new Vec2(35, 35)), true), [])
+assert.deepEqual(selectionStore.hitTestAabb(Aabb.new(new Vec2(15, 15), new Vec2(35, 35)), true), [selectableId])
+assert.deepEqual(
+  selectionStore.hitTestPolygon([new Vec2(25, 15), new Vec2(35, 15), new Vec2(35, 35), new Vec2(25, 35)]),
+  []
+)
+assert.deepEqual(
+  selectionStore.hitTestPolygon([new Vec2(15, 15), new Vec2(35, 15), new Vec2(35, 35), new Vec2(15, 35)]),
+  [selectableId]
+)
 
 // Native rnote Arrow::to_kurbo is a stem plus an open 13π/16 chevron.
 const arrow = new ArrowShape(new Vec2(10, 20), new Vec2(110, 20))

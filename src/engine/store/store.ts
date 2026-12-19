@@ -167,11 +167,10 @@ export class StrokeStore {
     const hits: number[] = []
     for (const s of this.all()) {
       const b = s.bounds()
-      if (!box.intersects(b)) continue
-      // sample stroke bounds corners + center for containment/intersection
-      const samples = [b.center(), b.min, b.max, new Vec2(b.min.x, b.max.y), new Vec2(b.max.x, b.min.y)]
-      if (samples.some((p) => pointInPolygon(p, polygon))) hits.push(s.id)
-      else if (polylineIntersectsPolygon(s, polygon)) hits.push(s.id)
+      if (!box.includes(b)) continue
+      // Match Rnote's polygon selector: select a stroke only when its complete
+      // hitbox is contained by the lasso. Partial overlap is not enough.
+      if (aabbContainedInPolygon(b, polygon)) hits.push(s.id)
     }
     return hits
   }
@@ -268,18 +267,23 @@ function pointInPolygon(p: Vec2, poly: Vec2[]): boolean {
   return inside
 }
 
-function polylineIntersectsPolygon(s: Stroke, polygon: Vec2[]): boolean {
-  // generic bounds-edge intersection test
-  const b = s.bounds()
-  const edges: [Vec2, Vec2][] = []
-  for (let i = 0; i < polygon.length; i++) edges.push([polygon[i], polygon[(i + 1) % polygon.length]])
-  const corners = b.vertices()
-  for (let i = 0; i < 4; i++) {
-    const a = corners[i]
-    const c = corners[(i + 1) % 4]
-    for (const [p, q] of edges) if (segmentsIntersect(a, c, p, q)) return true
+function aabbContainedInPolygon(box: Aabb, polygon: Vec2[]): boolean {
+  if (polygon.length < 3) return false
+  const corners = box.vertices()
+  if (!corners.every((p) => pointInPolygon(p, polygon))) return false
+
+  // If a concave lasso boundary crosses the box, or a lasso vertex lies
+  // inside it, corner-only containment would incorrectly accept the stroke.
+  for (const p of polygon) {
+    if (p.x > box.min.x && p.x < box.max.x && p.y > box.min.y && p.y < box.max.y) return false
   }
-  return false
+  const boxEdges: [Vec2, Vec2][] = corners.map((p, i) => [p, corners[(i + 1) % corners.length]])
+  for (let i = 0; i < polygon.length; i++) {
+    const p = polygon[i]
+    const q = polygon[(i + 1) % polygon.length]
+    if (boxEdges.some(([a, b]) => segmentsIntersect(a, b, p, q))) return false
+  }
+  return true
 }
 
 function segmentsIntersect(p1: Vec2, p2: Vec2, p3: Vec2, p4: Vec2): boolean {
