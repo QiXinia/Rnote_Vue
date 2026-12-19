@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { Vec2 } from '../src/compose/geometry'
+import { Vec2, Aabb, Transform } from '../src/compose/geometry'
 import {
   ArrowHeadStyle,
   ArrowShape,
@@ -10,11 +10,24 @@ import {
   SmoothOptions
 } from '../src/compose/style/options'
 import { ShapeStroke } from '../src/engine/strokes/shapestroke'
+import { VectorImageStroke } from '../src/engine/strokes/imagestroke'
 import {
   applyDocumentTransform,
   selectionPreviewDocOffset
 } from '../src/engine/render/renderer'
 import { COLOR_PICKER_SWATCHES } from '../src/compose/style/color'
+
+// Rotated image strokes keep their orientation, true rotated bounds, and
+// serialized state instead of collapsing back to an axis-aligned rectangle.
+const image = new VectorImageStroke('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><rect width="100" height="50"/></svg>', new Aabb(new Vec2(0, 0), new Vec2(100, 50)))
+image.transform(Transform.rotation(Math.PI / 2, image.rect.center()))
+assert.ok(Math.abs(image.rotation - Math.PI / 2) < 1e-10)
+assert.ok(Math.abs(image.bounds().width() - 50) < 1e-8)
+assert.ok(Math.abs(image.bounds().height() - 100) < 1e-8)
+assert.match(image.toSVG(), /rotate\(90\)/)
+const imageCopy = VectorImageStroke.fromJSON(image.toJSON())
+assert.ok(Math.abs(imageCopy.rotation - image.rotation) < 1e-10)
+assert.ok(Math.abs(imageCopy.bounds().width() - image.bounds().width()) < 1e-8)
 
 const smooth = SmoothOptions.default()
 smooth.stroke_width = 4
