@@ -1,7 +1,7 @@
 // Tools pen (rnote pens/tools): vertical space, move view (offset camera),
 // zoom and laser pointer.
 
-import { Vec2, Aabb, Transform } from '../../compose/geometry'
+import { Vec2, Aabb } from '../../compose/geometry'
 import { PenStyle, ToolsStyle } from './pensconfig'
 import type { Pen, PenContext, PointerInfo } from './pen'
 import { hydrateStroke } from '../strokes/index'
@@ -24,9 +24,9 @@ export class ToolsPen implements Pen {
   private startZoom = 1
   private vsLineY = 0
   private vsStartY = 0
+  private vsLastY = 0
   private vsOriginal: Map<number, any> | null = null
   private vsIds: number[] = []
-  private vsStartX = 0
   private pointer: Vec2 | null = null
 
   // laser
@@ -64,9 +64,13 @@ export class ToolsPen implements Pen {
         this.mode = 'verticalspace'
         this.vsLineY = p.docPos.y
         this.vsStartY = p.docPos.y
-        this.vsStartX = p.docPos.x
-        this.vsOriginal = this.snapshotAll(ctx)
+        this.vsLastY = p.docPos.y
         this.vsIds = this.computeVsIds(ctx, p.docPos)
+        // Snapshot only the strokes affected by the insertion. The old path
+        // serialized the entire document and then rehydrated those strokes on
+        // every move, causing complex pages to stutter severely.
+        this.vsOriginal = this.snapshot(ctx, this.vsIds)
+        if (this.vsIds.length) ctx.beginMoveStrokes(this.vsIds, false)
         break
     }
   }
@@ -93,25 +97,37 @@ export class ToolsPen implements Pen {
         if (this.laserCurrent) this.laserCurrent.lastAt = performance.now()
         break
       case 'verticalspace': {
-        const deltaY = p.docPos.y - this.vsStartY
+        const stepY = p.docPos.y - this.vsLastY
         this.vsLineY = p.docPos.y
-        this.applyVerticalSpace(ctx, deltaY)
+        this.vsLastY = p.docPos.y
+        if (this.vsIds.length && stepY !== 0) ctx.moveSelect(0, stepY)
         break
       }
     }
     ctx.render()
   }
 
-  onUp(ctx: PenContext) {
+  onUp(ctx: PenContext, p: PointerInfo) {
     if (this.mode === 'verticalspace' && this.vsOriginal) {
-      const after = this.snapshotAll(ctx)
+      const finalStep = p.docPos.y - this.vsLastY
+      if (this.vsIds.length && finalStep !== 0) ctx.moveSelect(0, finalStep)
+      this.vsLineY = p.docPos.y
+      const deltaY = p.docPos.y - this.vsStartY
       const before = this.vsOriginal
-      ctx.engine.history.push({
-        label: 'Insert Vertical Space',
-        undo: () => this.applySnapshot(ctx, before),
-        redo: () => this.applySnapshot(ctx, after)
-      })
-      ctx.engine.notify()
+      if (this.vsIds.length && deltaY !== 0) {
+        for (const id of this.vsIds) ctx.engine.store.get(id)?.translate(new Vec2(0, deltaY))
+        ctx.engine.store.bump()
+        ctx.invalidateTiles()
+        const after = this.snapshot(ctx, this.vsIds)
+        ctx.engine.history.breakCoalesce()
+        ctx.engine.history.push({
+          label: 'Insert Vertical Space',
+          undo: () => this.applySnapshot(ctx, before),
+          redo: () => this.applySnapshot(ctx, after)
+        })
+      }
+      if (this.vsIds.length) ctx.endSelect()
+      if (this.vsIds.length && deltaY !== 0) ctx.engine.notify()
     }
     if (this.mode === 'laser' && this.laserCurrent && this.laserCurrent.points.length > 1) {
       this.laser.push(this.laserCurrent)
@@ -120,6 +136,7 @@ export class ToolsPen implements Pen {
     this.mode = 'idle'
     this.laserCurrent = null
     this.vsOriginal = null
+    this.vsIds = []
     ctx.render()
   }
 
@@ -143,30 +160,22 @@ export class ToolsPen implements Pen {
     return ids
   }
 
-  private applyVerticalSpace(ctx: PenContext, deltaY: number) {
-    if (!this.vsOriginal) return
-    const idset = new Set(this.vsIds)
-    for (const [id, json] of this.vsOriginal) {
-      if (!idset.has(id)) continue
-      const fresh = hydrateStroke(json)
-      if (!fresh) continue
-      fresh.translate(new Vec2(0, deltaY))
-      ctx.engine.store.strokes.set(id, fresh)
+  private snapshot(ctx: PenContext, ids: number[]): Map<number, any> {
+    const snapshot = new Map<number, any>()
+    for (const id of ids) {
+      const stroke = ctx.engine.store.get(id)
+      if (stroke) snapshot.set(id, stroke.toJSON())
     }
-    ctx.engine.store.bump()
+    return snapshot
   }
 
-  private snapshotAll(ctx: PenContext): Map<number, any> {
-    const m = new Map<number, any>()
-    for (const s of ctx.engine.store.all()) m.set(s.id, s.toJSON())
-    return m
-  }
-  private applySnapshot(ctx: PenContext, snap: Map<number, any>) {
-    for (const [id, json] of snap) {
+  private applySnapshot(ctx: PenContext, snapshot: Map<number, any>) {
+    for (const [id, json] of snapshot) {
       const fresh = hydrateStroke(json)
       if (fresh) ctx.engine.store.strokes.set(id, fresh)
     }
     ctx.engine.store.bump()
+    ctx.invalidateTiles()
     ctx.render()
   }
 
@@ -282,7 +291,11 @@ export class ToolsPen implements Pen {
   }
 
   cancel(ctx: PenContext) {
+    if (this.mode === 'verticalspace' && this.vsIds.length) ctx.endSelect()
     this.mode = 'idle'
+    this.laserCurrent = null
+    this.vsOriginal = null
+    this.vsIds = []
     ctx.render()
   }
 }

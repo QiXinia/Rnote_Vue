@@ -1,7 +1,7 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
-import { i18n } from './i18n'
+import { i18n, initializeI18n } from './i18n'
 import { vTip } from './ui/tooltip/rn-tooltip'
 import './styles/adwaita.css'
 // Official upstream Rnote application icon. Imported as an asset so Vite emits
@@ -17,20 +17,30 @@ favicon.type = 'image/svg+xml'
 favicon.href = rnoteIconUrl
 document.head.appendChild(favicon)
 
-const app = createApp(App)
-app.use(createPinia())
-app.use(i18n)
-app.directive('tip', vTip)
-app.config.errorHandler = (err, _instance, info) => {
-  // eslint-disable-next-line no-console
-  console.error('Rnote Vue error:', err, info)
-}
-app.mount('#app')
+async function mountApp() {
+  try {
+    await initializeI18n()
+  } catch (err) {
+    console.warn('Could not load the selected translation catalog; using English fallback.', err)
+  }
 
-// Dev-only geometry helpers for automated browser tests (production builds
-// drive everything through the DOM / file choosers and do not need them).
-if (import.meta.env.DEV) {
-  import('./compose/geometry').then((g) => {
-    ;(window as any).G = g
-  })
+  const app = createApp(App)
+  app.use(createPinia())
+  app.use(i18n)
+  app.directive('tip', vTip)
+  app.config.errorHandler = (err, _instance, info) => {
+    // eslint-disable-next-line no-console
+    console.error('Rnote Vue error:', err, info)
+  }
+  app.mount('#app')
+
+  // Dev-only geometry helpers for automated browser tests (production builds
+  // drive everything through the DOM / file choosers and do not need them.
+  if (import.meta.env.DEV) {
+    import('./compose/geometry').then((g) => {
+      ;(window as any).G = g
+    })
+  }
 }
+
+void mountApp()

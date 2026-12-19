@@ -15,6 +15,7 @@ const props = withDefaults(
     icon?: string
     label?: string
     title?: string
+    tooltip?: string
     align?: 'left' | 'right'
     buttonClass?: string
     image?: string
@@ -104,18 +105,28 @@ defineExpose({ close: closePopover })
 </script>
 
 <template>
-  <button ref="triggerEl" class="btn" :class="[buttonClass, { toggled: open }]" :data-tick="store.uiTick" @click.stop="toggle">
+  <button
+    ref="triggerEl"
+    class="btn"
+    :class="[buttonClass, { toggled: open }]"
+    :data-tick="store.uiTick"
+    :aria-label="tooltip || label || title || 'Open menu'"
+    v-tip="tooltip || ''"
+    @click.stop="toggle"
+  >
       <RnoteIcon v-if="icon" :name="open && image ? image : icon" />
       <span v-if="label" class="label">{{ label }}</span>
       <span v-if="$slots.trigger"><slot name="trigger" :open="open" /></span>
     </button>
     <Teleport to="body">
-      <template v-if="open">
-        <div class="popover-backdrop" @click.stop="open = false" @contextmenu.prevent="open = false"></div>
-        <div ref="panelEl" class="popover" :style="popStyle" @click.stop>
+      <Transition name="popover-backdrop">
+        <div v-if="open" class="popover-backdrop" @click.stop="open = false" @contextmenu.prevent="open = false"></div>
+      </Transition>
+      <Transition name="popover-panel">
+        <div v-if="open" ref="panelEl" class="popover" :style="popStyle" @click.stop>
           <div v-if="title" class="menu-section-label">{{ title }}</div>
           <slot :close="closePopover" />
         </div>
-      </template>
+      </Transition>
     </Teleport>
 </template>

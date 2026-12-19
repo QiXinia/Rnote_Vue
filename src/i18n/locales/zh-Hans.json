@@ -255,6 +255,8 @@
 "Linear": "线性",
 "Lines": "线",
 "Lock Aspect Ratio While Resizing the Selection": "调整选区大小时锁定长宽比",
+"Lock Aspect Ratio": "锁定长宽比",
+"Keep the current width-to-height ratio when resizing the page": "调整画布大小时保持当前宽高比",
 "Margin": "边距",
 "Mark underneath other strokes": "在其他笔画下方标记",
 "Marker": "记号笔",

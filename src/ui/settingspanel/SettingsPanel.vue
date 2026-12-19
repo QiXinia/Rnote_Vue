@@ -24,9 +24,12 @@ const { t } = useI18n()
 const engine = computed(() => store.engine)
 
 const language = ref(currentLocale())
-function changeLanguage(code: string) {
-  language.value = code
-  setLocale(code)
+async function changeLanguage(code: string) {
+  await setLocale(code)
+  // setLocale loads the locale chunk before switching; retain the previous
+  // option if that chunk fails instead of showing a language that is not active.
+  language.value = currentLocale()
+  store.bump()
 }
 
 const predefinedOrder = [
@@ -88,6 +91,7 @@ const formatDraft = reactive({
   height: 1587,
   dpi: 96
 })
+const lockPageRatio = ref(false)
 const docDraft = reactive({
   layout: Layout.Infinite,
   showBorders: true,
@@ -256,15 +260,25 @@ function onDraftDpi(dpi: number) {
 }
 function onDraftWidth(width: number) {
   if (!Number.isFinite(width)) return
-  formatDraft.width = width
-  formatDraft.orientation = width > formatDraft.height ? Orientation.Landscape : Orientation.Portrait
+  const nextWidth = Math.min(30000, Math.max(1, width))
+  const ratio = formatDraft.width / Math.max(formatDraft.height, 1)
+  formatDraft.width = nextWidth
+  if (lockPageRatio.value && ratio > 0) {
+    formatDraft.height = Math.min(30000, Math.max(1, Math.round(nextWidth / ratio)))
+  }
+  formatDraft.orientation = formatDraft.width > formatDraft.height ? Orientation.Landscape : Orientation.Portrait
   formatDraft.predefined = FormatPredefined.Custom
   commitFormat()
 }
 function onDraftHeight(height: number) {
   if (!Number.isFinite(height)) return
-  formatDraft.height = height
-  formatDraft.orientation = formatDraft.width > height ? Orientation.Landscape : Orientation.Portrait
+  const nextHeight = Math.min(30000, Math.max(1, height))
+  const ratio = formatDraft.width / Math.max(formatDraft.height, 1)
+  formatDraft.height = nextHeight
+  if (lockPageRatio.value && ratio > 0) {
+    formatDraft.width = Math.min(30000, Math.max(1, Math.round(nextHeight * ratio)))
+  }
+  formatDraft.orientation = formatDraft.width > formatDraft.height ? Orientation.Landscape : Orientation.Portrait
   formatDraft.predefined = FormatPredefined.Custom
   commitFormat()
 }
@@ -359,11 +373,15 @@ function invertColors() {
         </div>
         <div class="settings-row">
           <span><strong>{{ t('Width') }}</strong><small>{{ t('Set the format width') }}</small></span>
-          <RnNumberInput :model-value="formatDraft.width" :width="150" @update:model-value="(v) => onDraftWidth(Number(v))" />
+          <RnNumberInput :model-value="formatDraft.width" :min="1" :max="30000" :width="150" @update:model-value="(v) => onDraftWidth(Number(v))" />
         </div>
         <div class="settings-row">
           <span><strong>{{ t('Height') }}</strong><small>{{ t('Set the format height') }}</small></span>
-          <RnNumberInput :model-value="formatDraft.height" :width="150" @update:model-value="(v) => onDraftHeight(Number(v))" />
+          <RnNumberInput :model-value="formatDraft.height" :min="1" :max="30000" :width="150" @update:model-value="(v) => onDraftHeight(Number(v))" />
+        </div>
+        <div class="settings-row switch-row">
+          <span><strong>{{ t('Lock Aspect Ratio') }}</strong><small>{{ t('Keep the current width-to-height ratio when resizing the page') }}</small></span>
+          <RnSwitch v-model="lockPageRatio" />
         </div>
         <div class="settings-row">
           <span><strong>{{ t('Dpi') }}</strong><small>{{ t('Set the Dpi (dots per inch). Defaults to 96.') }}</small></span>

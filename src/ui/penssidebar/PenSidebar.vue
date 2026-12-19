@@ -269,7 +269,7 @@ const CompactWidth = defineComponent({
   <aside v-if="e" class="pensidebar compact-sidebar overlay_toolbar_scrollable" aria-label="Pen options" :data-tick="tick">
     <template v-if="pen === PenStyle.Brush">
       <div class="rail-group">
-        <Popover key="brush-style" align="right" button-class="rail-btn" :icon="brushStyleIcon">
+        <Popover key="brush-style" align="right" button-class="rail-btn" :icon="brushStyleIcon" :tooltip="t('Brush Style')">
           <template #default="{ close }">
             <div class="pop-header">
               <strong>{{ t('Brush Style') }}</strong>
@@ -291,7 +291,7 @@ const CompactWidth = defineComponent({
             </div>
           </template>
         </Popover>
-        <Popover key="brush-config" align="right" button-class="rail-btn" icon="settings">
+        <Popover key="brush-config" align="right" button-class="rail-btn" icon="settings" :tooltip="t('Brush Configuration')">
           <template #default="{ close }">
             <div class="pop-header">
               <strong>{{ t('Brush Configuration') }}</strong>
@@ -351,7 +351,7 @@ const CompactWidth = defineComponent({
 
     <template v-else-if="pen === PenStyle.Shaper">
       <div class="rail-group">
-        <Popover key="shaper-builders" align="right" button-class="rail-btn shaper-builders" :panel-width="262" :icon="shapeIcon">
+        <Popover key="shaper-builders" align="right" button-class="rail-btn shaper-builders" :panel-width="262" :icon="shapeIcon" :tooltip="t('Shape Builders')">
           <template #default="{ close }">
             <div class="pop-header">
               <strong>{{ t('Shape Builders') }}</strong>
@@ -366,7 +366,7 @@ const CompactWidth = defineComponent({
                     :key="item.type"
                     class="icon-tile"
                     :class="{ active: shaper.builderType === item.type }"
-                    :title="t(item.label)"
+                    v-tip="t(item.label)"
                     @click="selectBuilder(item.type, close)"
                   ><RnoteIcon :name="builderIcon(item.type)" /></button>
                 </div>
@@ -375,7 +375,7 @@ const CompactWidth = defineComponent({
             <div class="selection-label">{{ t(shapeGroups.flatMap(g => g.items).find(i => i.type === shaper.builderType)?.label ?? '') }}</div>
           </template>
         </Popover>
-        <Popover key="shaper-config" align="right" button-class="rail-btn" :panel-width="342" icon="settings">
+        <Popover key="shaper-config" align="right" button-class="rail-btn" :panel-width="342" icon="settings" :tooltip="t('Shape Configuration')">
           <template #default="{ close }">
             <div class="pop-header">
               <strong>{{ t('Shape Configuration') }}</strong>
@@ -470,15 +470,15 @@ const CompactWidth = defineComponent({
               <RnSwitch :model-value="shaper.constraints.enabled" @update:model-value="(v: any) => { shaper.constraints.enabled = v; changed() }" />
             </div>
             <div class="check-row constraint-row">
-              <RnCheckbox :model-value="shaper.constraints.ratios.has(ConstraintRatio.OneToOne)" @update:model-value="() => toggleRatio(ConstraintRatio.OneToOne)" />
+              <RnCheckbox :model-value="shaper.constraints.ratios.has(ConstraintRatio.OneToOne)" :aria-label="t('1:1')" @update:model-value="() => toggleRatio(ConstraintRatio.OneToOne)" />
               <span>1:1</span>
             </div>
             <div class="check-row constraint-row">
-              <RnCheckbox :model-value="shaper.constraints.ratios.has(ConstraintRatio.ThreeToTwo)" @update:model-value="() => toggleRatio(ConstraintRatio.ThreeToTwo)" />
+              <RnCheckbox :model-value="shaper.constraints.ratios.has(ConstraintRatio.ThreeToTwo)" :aria-label="t('3:2')" @update:model-value="() => toggleRatio(ConstraintRatio.ThreeToTwo)" />
               <span>3:2</span>
             </div>
             <div class="check-row constraint-row">
-              <RnCheckbox :model-value="shaper.constraints.ratios.has(ConstraintRatio.Golden)" @update:model-value="() => toggleRatio(ConstraintRatio.Golden)" />
+              <RnCheckbox :model-value="shaper.constraints.ratios.has(ConstraintRatio.Golden)" :aria-label="t('Golden Ratio (1:1.618)')" @update:model-value="() => toggleRatio(ConstraintRatio.Golden)" />
               <span>{{ t('Golden Ratio (1:1.618)') }}</span>
             </div>
           </template>
@@ -490,7 +490,7 @@ const CompactWidth = defineComponent({
     </template>
 
     <template v-else-if="pen === PenStyle.Typewriter">
-      <Popover align="right" button-class="rail-btn" icon="typewriter-font">
+      <Popover align="right" button-class="rail-btn" icon="typewriter-font" :tooltip="t('Font Chooser')">
         <template #default="{ close }">
           <div class="pop-header">
             <strong>{{ t('Font Chooser') }}</strong>
@@ -522,7 +522,7 @@ const CompactWidth = defineComponent({
         @update="(v) => { typewriter.fontSize = v; changed() }"
       />
       <div class="v-sep"></div>
-      <Popover align="right" button-class="rail-btn" :panel-width="232" icon="emoji">
+      <Popover align="right" button-class="rail-btn" :panel-width="232" icon="emoji" :tooltip="t('Pick And Insert Emoji')">
         <template #default="{ close }">
           <div class="pop-header">
             <strong>{{ t('Pick And Insert Emoji') }}</strong>
@@ -535,25 +535,25 @@ const CompactWidth = defineComponent({
       </Popover>
       <div class="v-sep"></div>
       <div class="rail-group linked-rail">
-        <button class="rail-btn" :title="t('Reset Text Attributes')" @click="resetTypewriter"><RnoteIcon name="reset" /></button>
-        <button class="rail-btn" :class="{ active: typewriter.weight >= 700 }" :title="t('Bold')" @click="(typewriter.weight = typewriter.weight >= 700 ? 500 : 700), changed()"><RnoteIcon name="bold" /></button>
-        <button class="rail-btn" :class="{ active: typewriter.italic }" :title="t('Italic')" @click="(typewriter.italic = !typewriter.italic), changed()"><RnoteIcon name="italic" /></button>
-        <button class="rail-btn" :class="{ active: typewriter.underline }" :title="t('Underline')" @click="(typewriter.underline = !typewriter.underline), changed()"><RnoteIcon name="underline" /></button>
-        <button class="rail-btn" :class="{ active: typewriter.strike }" :title="t('Strikethrough')" @click="(typewriter.strike = !typewriter.strike), changed()"><RnoteIcon name="strikethrough" /></button>
+        <button class="rail-btn" v-tip="t('Reset Text Attributes')" @click="resetTypewriter"><RnoteIcon name="reset" /></button>
+        <button class="rail-btn" :class="{ active: typewriter.weight >= 700 }" v-tip="t('Bold')" @click="(typewriter.weight = typewriter.weight >= 700 ? 500 : 700), changed()"><RnoteIcon name="bold" /></button>
+        <button class="rail-btn" :class="{ active: typewriter.italic }" v-tip="t('Italic')" @click="(typewriter.italic = !typewriter.italic), changed()"><RnoteIcon name="italic" /></button>
+        <button class="rail-btn" :class="{ active: typewriter.underline }" v-tip="t('Underline')" @click="(typewriter.underline = !typewriter.underline), changed()"><RnoteIcon name="underline" /></button>
+        <button class="rail-btn" :class="{ active: typewriter.strike }" v-tip="t('Strikethrough')" @click="(typewriter.strike = !typewriter.strike), changed()"><RnoteIcon name="strikethrough" /></button>
       </div>
       <div class="v-sep"></div>
       <div class="rail-group linked-rail">
-        <button class="rail-btn" :class="{ active: typewriter.alignment === TextAlignment.Start }" :title="t('Align Left')" @click="(typewriter.alignment = TextAlignment.Start), changed()"><RnoteIcon name="align-start" /></button>
-        <button class="rail-btn" :class="{ active: typewriter.alignment === TextAlignment.Center }" :title="t('Align Center')" @click="(typewriter.alignment = TextAlignment.Center), changed()"><RnoteIcon name="align-center" /></button>
-        <button class="rail-btn" :class="{ active: typewriter.alignment === TextAlignment.End }" :title="t('Align Right')" @click="(typewriter.alignment = TextAlignment.End), changed()"><RnoteIcon name="align-end" /></button>
-        <button class="rail-btn" :class="{ active: typewriter.alignment === TextAlignment.Fill }" :title="t('Fill')" @click="(typewriter.alignment = TextAlignment.Fill), changed()"><RnoteIcon name="align-fill" /></button>
+        <button class="rail-btn" :class="{ active: typewriter.alignment === TextAlignment.Start }" v-tip="t('Align Left')" @click="(typewriter.alignment = TextAlignment.Start), changed()"><RnoteIcon name="align-start" /></button>
+        <button class="rail-btn" :class="{ active: typewriter.alignment === TextAlignment.Center }" v-tip="t('Align Center')" @click="(typewriter.alignment = TextAlignment.Center), changed()"><RnoteIcon name="align-center" /></button>
+        <button class="rail-btn" :class="{ active: typewriter.alignment === TextAlignment.End }" v-tip="t('Align Right')" @click="(typewriter.alignment = TextAlignment.End), changed()"><RnoteIcon name="align-end" /></button>
+        <button class="rail-btn" :class="{ active: typewriter.alignment === TextAlignment.Fill }" v-tip="t('Fill')" @click="(typewriter.alignment = TextAlignment.Fill), changed()"><RnoteIcon name="align-fill" /></button>
       </div>
     </template>
 
     <template v-else-if="pen === PenStyle.Eraser">
       <div class="rail-group linked-rail">
-        <button class="rail-btn" :class="{ active: eraser.style === EraserStyle.TrashColliding }" :title="t('Trash Strokes')" @click="(eraser.style = EraserStyle.TrashColliding), changed()"><RnoteIcon name="eraser-trash" /></button>
-        <button class="rail-btn" :class="{ active: eraser.style === EraserStyle.SplitColliding }" :title="t('Split Strokes')" @click="(eraser.style = EraserStyle.SplitColliding), changed()"><RnoteIcon name="eraser-split" /></button>
+        <button class="rail-btn" :class="{ active: eraser.style === EraserStyle.TrashColliding }" v-tip="t('Trash Strokes')" @click="(eraser.style = EraserStyle.TrashColliding), changed()"><RnoteIcon name="eraser-trash" /></button>
+        <button class="rail-btn" :class="{ active: eraser.style === EraserStyle.SplitColliding }" v-tip="t('Split Strokes')" @click="(eraser.style = EraserStyle.SplitColliding), changed()"><RnoteIcon name="eraser-split" /></button>
       </div>
       <div class="v-sep"></div>
       <CompactWidth :width="activeWidth" color="#777" @set-width="setWidth" />
@@ -561,26 +561,26 @@ const CompactWidth = defineComponent({
 
     <template v-else-if="pen === PenStyle.Selector">
       <div class="rail-group linked-rail">
-        <button class="rail-btn" :class="{ active: selector.style === SelectorStyle.Polygon }" :title="t('Select With a Polygon')" @click="(selector.style = SelectorStyle.Polygon), changed()"><RnoteIcon name="selector-polygon" /></button>
-        <button class="rail-btn" :class="{ active: selector.style === SelectorStyle.Rectangle }" :title="t('Select With a Rectangle')" @click="(selector.style = SelectorStyle.Rectangle), changed()"><RnoteIcon name="selector-rectangle" /></button>
-        <button class="rail-btn" :class="{ active: selector.style === SelectorStyle.Single }" :title="t('Select One by One')" @click="(selector.style = SelectorStyle.Single), changed()"><RnoteIcon name="selector-single" /></button>
-        <button class="rail-btn" :class="{ active: selector.style === SelectorStyle.IntersectingPath }" :title="t('Select Intersecting Path')" @click="(selector.style = SelectorStyle.IntersectingPath), changed()"><RnoteIcon name="selector-path" /></button>
+        <button class="rail-btn" :class="{ active: selector.style === SelectorStyle.Polygon }" v-tip="t('Select With a Polygon')" @click="(selector.style = SelectorStyle.Polygon), changed()"><RnoteIcon name="selector-polygon" /></button>
+        <button class="rail-btn" :class="{ active: selector.style === SelectorStyle.Rectangle }" v-tip="t('Select With a Rectangle')" @click="(selector.style = SelectorStyle.Rectangle), changed()"><RnoteIcon name="selector-rectangle" /></button>
+        <button class="rail-btn" :class="{ active: selector.style === SelectorStyle.Single }" v-tip="t('Select One by One')" @click="(selector.style = SelectorStyle.Single), changed()"><RnoteIcon name="selector-single" /></button>
+        <button class="rail-btn" :class="{ active: selector.style === SelectorStyle.IntersectingPath }" v-tip="t('Select Intersecting Path')" @click="(selector.style = SelectorStyle.IntersectingPath), changed()"><RnoteIcon name="selector-path" /></button>
       </div>
       <div class="v-sep"></div>
       <div class="rail-group vertical-actions">
-        <button class="rail-btn" :class="{ active: selector.resizeLockAspectRatio }" :title="t('Lock Aspect Ratio While Resizing the Selection')" @click="(selector.resizeLockAspectRatio = !selector.resizeLockAspectRatio), changed()"><RnoteIcon name="lock-aspect" /></button>
-        <button class="rail-btn" :title="t('Select All Strokes')" @click="e.selectAll()"><RnoteIcon name="select-all" /></button>
-        <button class="rail-btn" :title="t('Deselect All Strokes')" @click="e.deselectAll()"><RnoteIcon name="deselect-all" /></button>
-        <button class="rail-btn" :title="t('Invert Color Brightness of All Selected Strokes')" @click="e.invertSelectedColors()"><RnoteIcon name="invert-color" /></button>
-        <button class="rail-btn" :title="t('Duplicate Selection')" @click="e.duplicateSelected()"><RnoteIcon name="duplicate" /></button>
-        <button class="rail-btn danger" :title="t('Delete Selection')" @click="e.removeSelected()"><RnoteIcon name="trash" /></button>
+        <button class="rail-btn" :class="{ active: selector.resizeLockAspectRatio }" v-tip="t('Lock Aspect Ratio While Resizing the Selection')" @click="(selector.resizeLockAspectRatio = !selector.resizeLockAspectRatio), changed()"><RnoteIcon name="lock-aspect" /></button>
+        <button class="rail-btn" v-tip="t('Select All Strokes')" @click="e.selectAll()"><RnoteIcon name="select-all" /></button>
+        <button class="rail-btn" v-tip="t('Deselect All Strokes')" @click="e.deselectAll()"><RnoteIcon name="deselect-all" /></button>
+        <button class="rail-btn" v-tip="t('Invert Color Brightness of All Selected Strokes')" @click="e.invertSelectedColors()"><RnoteIcon name="invert-color" /></button>
+        <button class="rail-btn" v-tip="t('Duplicate Selection')" @click="e.duplicateSelected()"><RnoteIcon name="duplicate" /></button>
+        <button class="rail-btn danger" v-tip="t('Delete Selection')" @click="e.removeSelected()"><RnoteIcon name="trash" /></button>
       </div>
     </template>
 
     <template v-else-if="pen === PenStyle.Tools">
       <div class="rail-group">
-        <button class="rail-btn" :class="{ active: tools.style === ToolsStyle.VerticalSpace }" :title="t('Insert Vertical Space')" @click="(tools.style = ToolsStyle.VerticalSpace), changed()"><RnoteIcon name="tools-verticalspace" /></button>
-        <Popover align="right" button-class="rail-btn" icon="settings">
+        <button class="rail-btn" :class="{ active: tools.style === ToolsStyle.VerticalSpace }" v-tip="t('Insert Vertical Space')" @click="(tools.style = ToolsStyle.VerticalSpace), changed()"><RnoteIcon name="tools-verticalspace" /></button>
+        <Popover align="right" button-class="rail-btn" icon="settings" :tooltip="t('Vertical-Space Tool Configuration')">
           <template #default="{ close }">
             <div class="pop-header">
               <strong>{{ t('Vertical-Space Tool Configuration') }}</strong>
@@ -598,11 +598,11 @@ const CompactWidth = defineComponent({
         </Popover>
       </div>
       <div class="v-sep"></div>
-      <button class="rail-btn" :class="{ active: tools.style === ToolsStyle.OffsetCamera }" :title="t('Move View')" @click="(tools.style = ToolsStyle.OffsetCamera), changed()"><RnoteIcon name="hand" /></button>
+      <button class="rail-btn" :class="{ active: tools.style === ToolsStyle.OffsetCamera }" v-tip="t('Move View')" @click="(tools.style = ToolsStyle.OffsetCamera), changed()"><RnoteIcon name="hand" /></button>
       <div class="v-sep"></div>
-      <button class="rail-btn" :class="{ active: tools.style === ToolsStyle.Zoom }" :title="t('Zoom in/out')" @click="(tools.style = ToolsStyle.Zoom), changed()"><RnoteIcon name="tools-zoom" /></button>
+      <button class="rail-btn" :class="{ active: tools.style === ToolsStyle.Zoom }" v-tip="t('Zoom in/out')" @click="(tools.style = ToolsStyle.Zoom), changed()"><RnoteIcon name="tools-zoom" /></button>
       <div class="v-sep"></div>
-      <button class="rail-btn" :class="{ active: tools.style === ToolsStyle.Laser }" :title="t('Laser')" @click="(tools.style = ToolsStyle.Laser), changed()"><RnoteIcon name="laser" /></button>
+      <button class="rail-btn" :class="{ active: tools.style === ToolsStyle.Laser }" v-tip="t('Laser')" @click="(tools.style = ToolsStyle.Laser), changed()"><RnoteIcon name="laser" /></button>
     </template>
   </aside>
 </template>

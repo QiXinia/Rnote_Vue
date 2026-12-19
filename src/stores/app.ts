@@ -8,7 +8,7 @@ import { saveRnoteFile, openRnoteFile } from '../engine/fileformats/rnote-file'
 import { importXoppFile, exportXopp } from '../engine/fileformats/xopp'
 import { exportBitmap, exportSVG, printDocument } from '../engine/fileformats/export'
 import { importImageFile, importTextFile } from '../engine/fileformats/import'
-import { exportPDF, importPdf, defaultPdfImportOptions, type PdfImportOptions } from '../engine/fileformats/pdf'
+import type { PdfImportOptions } from '../engine/fileformats/pdf'
 import { i18n } from '../i18n'
 
 const tt = (key: string, named?: Record<string, unknown>) => i18n.global.t(key, named ?? {})
@@ -79,6 +79,7 @@ export const useAppStore = defineStore('app', () => {
     pendingImport.value = null
     if (!p || !engine.value) return
     try {
+      const { importPdf } = await import('../engine/fileformats/pdf')
       const res = await importPdf(engine.value, p.file, opts)
       pushToast(tt('Imported PDF ({n} pages)', { n: res.pages }))
     } catch (e) {
@@ -300,7 +301,15 @@ export const useAppStore = defineStore('app', () => {
     sidebarOpen.value = !sidebarOpen.value
   }
   function toggleWorkspace() {
-    workspaceOpen.value = !workspaceOpen.value
+    if (workspaceOpen.value) {
+      workspaceOpen.value = false
+      return
+    }
+    // The header workspace button always opens the workspace browser (not a
+    // previously selected Settings tab); the in-drawer close button still
+    // toggles it shut when it is already visible.
+    sidebarTab.value = 'workspace'
+    workspaceOpen.value = true
   }
   // Desktop app-menu "Settings" reveals the left sidebar on the Settings tab.
   function openSettings() {
@@ -477,6 +486,7 @@ export const useAppStore = defineStore('app', () => {
     } else if (lower.endsWith('.txt')) {
       await importTextFile(eng, file, pos)
     } else if (file.type === 'application/pdf' || lower.endsWith('.pdf')) {
+      const { importPdf } = await import('../engine/fileformats/pdf')
       const res = await importPdf(eng, file)
       pushToast(tt('Imported PDF ({n} pages)', { n: res.pages }))
     } else {
@@ -534,6 +544,7 @@ export const useAppStore = defineStore('app', () => {
   }) {
     if (!engine.value) return
     try {
+      const { exportPDF } = await import('../engine/fileformats/pdf')
       await exportPDF(engine.value, opts)
       pushToast(tt('Exported PDF'))
     } catch (e) {

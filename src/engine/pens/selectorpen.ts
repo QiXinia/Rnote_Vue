@@ -108,7 +108,15 @@ export class SelectorPen implements Pen {
     }
 
     // 2) clicking on a stroke
-    const hits = engine.store.hitTestPoint(p.docPos, 0, engine.camera.zoom, true)
+    // Hit-test in surface pixels, not document pixels. A zero tolerance makes
+    // thin strokes nearly impossible to select at low zoom, especially on touch.
+    const hitTolerance = p.pointerType === 'touch' ? 9 : 5
+    const hits = engine.store.hitTestPoint(
+      p.docPos,
+      hitTolerance / engine.camera.zoom,
+      engine.camera.zoom,
+      true
+    )
     if (hits.length) {
       const id = hits[0]
       if (p.shift) {
@@ -470,14 +478,24 @@ export class SelectorPen implements Pen {
     if (h === 'rotate') return 'crosshair'
     if (h === 'tl' || h === 'br') return 'nwse-resize'
     if (h === 'tr' || h === 'bl') return 'nesw-resize'
-    const hits = ctx.engine.store.hitTestPoint(p.docPos, 0, ctx.engine.camera.zoom, true)
+    const hitTolerance = (p.pointerType === 'touch' ? 9 : 5) / ctx.engine.camera.zoom
+    const hits = ctx.engine.store.hitTestPoint(p.docPos, hitTolerance, ctx.engine.camera.zoom, true)
     if (hits.length && ctx.engine.store.isSelected(hits[0])) return 'move'
     return 'default'
   }
 
   cancel(ctx: PenContext) {
+    const gesture = this.gesture
+    // Rotation / resize update the selected strokes live for their preview, so
+    // an interrupted pointer gesture must restore its press-time snapshot.
+    if (gesture.kind === 'rotate' || gesture.kind === 'scale') {
+      this.applySnapshot(ctx, gesture.original)
+    }
     this.gesture = { kind: 'none' }
     this.downHandle = null
+    // Marquee and move previews are renderer caches; discard them even when
+    // the gesture was cancelled instead of receiving a normal pointerup.
+    ctx.endSelect()
     ctx.render()
   }
 }

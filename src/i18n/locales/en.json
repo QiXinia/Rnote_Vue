@@ -289,6 +289,8 @@
 "Lines": "Lines",
 "Live demo": "Live demo",
 "Lock Aspect Ratio While Resizing the Selection": "Lock Aspect Ratio While Resizing the Selection",
+"Lock Aspect Ratio": "Lock Aspect Ratio",
+"Keep the current width-to-height ratio when resizing the page": "Keep the current width-to-height ratio when resizing the page",
 "Margin": "Margin",
 "Mark underneath other strokes": "Mark underneath other strokes",
 "Marker": "Marker",

@@ -3,7 +3,7 @@
 // Replaces native <input type="checkbox"> for non-switch boolean options.
 import RnoteIcon from '../icons/RnoteIcon.vue'
 const props = withDefaults(
-  defineProps<{ modelValue: boolean; disabled?: boolean }>(),
+  defineProps<{ modelValue: boolean; disabled?: boolean; ariaLabel?: string }>(),
   { disabled: false }
 )
 const emit = defineEmits<{
@@ -16,26 +16,21 @@ function toggle() {
   emit('update:modelValue', v)
   emit('change', v)
 }
-function onKey(e: KeyboardEvent) {
-  if (e.key === ' ' || e.key === 'Enter') {
-    e.preventDefault()
-    toggle()
-  }
-}
 </script>
 
 <template>
-  <span
+  <button
+    type="button"
     class="rn-checkbox"
-    :class="{ checked: modelValue, disabled }"
+    :class="{ checked: modelValue }"
     role="checkbox"
     :aria-checked="modelValue"
-    tabindex="0"
+    :aria-label="ariaLabel"
+    :disabled="disabled"
     @click="toggle"
-    @keydown="onKey"
   >
     <RnoteIcon v-if="modelValue" name="check" class="tick" />
-  </span>
+  </button>
 </template>
 
 <style scoped>
@@ -43,24 +38,31 @@ function onKey(e: KeyboardEvent) {
   position: relative;
   display: inline-grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  border: 1.5px solid color-mix(in srgb, var(--fg) 42%, transparent);
-  background: transparent;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--fg) 38%, transparent);
+  background: var(--input-bg);
+  color: #fff;
   cursor: pointer;
   flex: 0 0 auto;
-  transition: background 0.14s ease, border-color 0.14s ease;
+  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
   outline: none;
 }
 .rn-checkbox.checked {
   background: var(--accent);
   border-color: var(--accent);
 }
+.rn-checkbox:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
+}
 .rn-checkbox .tick {
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
   color: #fff;
+  pointer-events: none;
 }
 .rn-checkbox .tick :deep(svg) {
   stroke-width: 2.4;
@@ -69,7 +71,7 @@ function onKey(e: KeyboardEvent) {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.rn-checkbox.disabled {
+.rn-checkbox:disabled {
   opacity: 0.5;
   cursor: default;
 }
