@@ -7,35 +7,30 @@ export type { LanguageOption } from './languages'
 
 export type MessageBundle = Record<string, string>
 
-// Eagerly bundle every locale so language switching is synchronous and the
-// single-file CDN build stays self-contained. Source: upstream Rnote PO files.
-const modules = import.meta.glob<{ default: MessageBundle }>('./locales/*.json', { eager: true })
-
-const en: MessageBundle = modules['./locales/en.json'].default
-const messages: Record<string, MessageBundle> = { en }
-for (const path in modules) {
-  const code = path.replace('./locales/', '').replace('.json', '')
-  if (code !== 'en') messages[code] = modules[path].default
-}
-
-// Web-only extra strings (web-extra/<code>.json) supplement the upstream PO
-// bundles for UI that has no desktop counterpart.
-const extraModules = import.meta.glob<{ default: MessageBundle }>('./web-extra/*.json', { eager: true })
-for (const path in extraModules) {
-  const code = path.replace('./web-extra/', '').replace('.json', '')
-  messages[code] = { ...(messages[code] ?? {}), ...extraModules[path].default }
-}
-
+// Translation catalogs are separate async chunks. The UI only downloads the
+// fallback English catalog and the selected locale instead of all 40+ catalogs
+// during the initial application load.
+const localeLoaders = import.meta.glob<{ default: MessageBundle }>('./locales/*.json')
+const extraLoaders = import.meta.glob<{ default: MessageBundle }>('./web-extra/*.json')
 const STORAGE_KEY = 'rnote-web-language'
 
 export const availableCodes: string[] = languages.map((l) => l.code)
 
 function resolveInitialLocale(): string {
   if (typeof localStorage !== 'undefined') {
-    const saved = localStorage.getItem(STORAGE_KEY)
-    if (saved && availableCodes.includes(saved)) return saved
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY)
+      if (saved && availableCodes.includes(saved)) return saved
+    } catch {
+      // Storage can be disabled by browser privacy settings.
+    }
   }
-  const navLangs: readonly string[] = navigator.languages?.length ? navigator.languages : [navigator.language]
+  const navLangs: readonly string[] =
+    typeof navigator !== 'undefined' && navigator.languages?.length
+      ? navigator.languages
+      : typeof navigator !== 'undefined'
+        ? [navigator.language]
+        : []
   for (const raw of navLangs) {
     const tag = (raw || '').replace(/_/g, '-')
     if (!tag) continue
@@ -53,6 +48,8 @@ function resolveInitialLocale(): string {
   return 'en'
 }
 
+export const initialLocale = resolveInitialLocale()
+
 // Desktop strings contain full stops (e.g. "...raw input.",
 // "...algorithms. Results..."). The default vue-i18n resolver treats "." as a
 // nested-object path separator, which breaks those keys. Resolve flat keys by
@@ -64,10 +61,8 @@ const flatResolver: MessageResolver = (obj, path): PathValue => {
   return null
 }
 
-// GTK uses a leading/embedded underscore to mark the keyboard mnemonic (e.g.
-// "_New", "Save _As", and the Chinese convention "新建文档 [_N]"). The web UI
-// has no Alt+letter mnemonics, so strip the marker on every translated string.
-// A doubled "__" is the escaped literal underscore and is preserved.
+// GTK uses a leading/embedded underscore to mark the keyboard mnemonic. The web
+// UI has no Alt+letter mnemonics, so strip markers from the translated string.
 function stripMnemonic<T>(translated: T): T {
   if (typeof translated !== 'string') return translated
   return translated.replace(/__/g, '\u0000').replace(/_/g, '').replace(/\u0000/g, '_') as unknown as T
@@ -75,15 +70,47 @@ function stripMnemonic<T>(translated: T): T {
 
 export const i18n = createI18n({
   legacy: false,
-  locale: resolveInitialLocale(),
+  locale: initialLocale,
   fallbackLocale: 'en',
   messageResolver: flatResolver,
   flatJson: true,
   postTranslation: stripMnemonic,
   missingWarn: false,
   fallbackWarn: false,
-  messages
+  messages: { en: {} }
 })
+
+const localePromises = new Map<string, Promise<void>>()
+function loaderFor(code: string, loaders: Record<string, () => Promise<unknown>>, base: string) {
+  return loaders[`${base}${code}.json`]
+}
+
+export function loadLocale(code: string): Promise<void> {
+  const cached = localePromises.get(code)
+  if (cached) return cached
+  const loader = loaderFor(code, localeLoaders, './locales/')
+  if (!loader) return Promise.reject(new Error(`No translation catalog found for locale "${code}"`))
+
+  const extraLoader = loaderFor(code, extraLoaders, './web-extra/')
+  const task = Promise.all([loader(), extraLoader ? extraLoader() : Promise.resolve(null)]).then(
+    ([catalog, extra]) => {
+      const base = (catalog as { default: MessageBundle }).default
+      const additions = extra ? (extra as { default: MessageBundle }).default : {}
+      i18n.global.setLocaleMessage(code, { ...base, ...additions })
+    }
+  )
+  localePromises.set(code, task)
+  // Permit a retry after a transient network/load failure.
+  void task.catch(() => localePromises.delete(code))
+  return task
+}
+
+/** Load the fallback and browser-selected catalogs before mounting the UI. */
+export async function initializeI18n(): Promise<void> {
+  await loadLocale('en')
+  if (initialLocale !== 'en') await loadLocale(initialLocale)
+  applyDocumentDirection(initialLocale)
+}
 
 type LocaleRef = { value: string }
 
@@ -91,11 +118,26 @@ export function currentLocale(): string {
   return (i18n.global.locale as unknown as LocaleRef).value
 }
 
-export function setLocale(code: string): void {
+let localeRequest = 0
+export async function setLocale(code: string): Promise<void> {
   if (!availableCodes.includes(code)) return
+  const request = ++localeRequest
+  try {
+    await loadLocale(code)
+  } catch (err) {
+    console.warn(`Could not load translation catalog for ${code}.`, err)
+    return
+  }
+  // Ignore a slower earlier chunk if the user has since selected another
+  // language.
+  if (request !== localeRequest) return
   ;(i18n.global.locale as unknown as LocaleRef).value = code
-  try { localStorage.setItem(STORAGE_KEY, code) } catch { /* ignore */ }
   applyDocumentDirection(code)
+  try {
+    localStorage.setItem(STORAGE_KEY, code)
+  } catch {
+    // Storage can be disabled by browser privacy settings.
+  }
 }
 
 export function applyDocumentDirection(code: string = currentLocale()): void {
@@ -111,5 +153,3 @@ export const msgctx = {
   colorPart: (name: string): string => `colorPart.${name}`,
   word: (name: string): string => `word.${name}`
 }
-
-applyDocumentDirection()

@@ -394,6 +394,9 @@ function exportVector(o: any): any | null {
   const hy = h / 2
   const cx = min.x + w / 2
   const cy = min.y + h / 2
+  const angle = o.rotation ?? 0
+  const cos = Math.cos(angle)
+  const sin = Math.sin(angle)
   return {
     vectorimage: {
       svg_data: svg,
@@ -401,8 +404,8 @@ function exportVector(o: any): any | null {
       rectangle: {
         cuboid: { half_extents: vec2(hx, hy) },
         // Desktop vector images bake the final document size into the cuboid and
-        // use the affine only for placement (SVG viewBox handles scaling).
-        affine: affine(1, 0, 0, 1, cx, cy)
+        // use the affine for placement and orientation (SVG viewBox handles scaling).
+        affine: affine(cos, sin, -sin, cos, cx, cy)
       }
     }
   }
@@ -467,6 +470,9 @@ async function exportBitmap(o: any): Promise<any | null> {
   const cy = min.y + h / 2
   const sx = w / pw
   const sy = h / ph
+  const angle = o.rotation ?? 0
+  const cos = Math.cos(angle)
+  const sin = Math.sin(angle)
   return {
     bitmapimage: {
       image: {
@@ -483,7 +489,7 @@ async function exportBitmap(o: any): Promise<any | null> {
         // Desktop BitmapImage keeps source-pixel half-extents in the cuboid and
         // scales pixel -> document coordinates through the affine.
         cuboid: { half_extents: vec2(pw / 2, ph / 2) },
-        affine: affine(sx, 0, 0, sy, cx, cy)
+        affine: affine(cos * sx, sin * sx, -sin * sy, cos * sy, cx, cy)
       }
     }
   }
@@ -557,7 +563,16 @@ function strokeBounds(o: any): Bounds | null {
     }
     include(b, t.x, t.y, t.x + boxW, t.y + lines * lineH)
   } else if (o.kind === 'bitmap' || o.kind === 'vector') {
-    include(b, o.rect.min.x, o.rect.min.y, o.rect.max.x, o.rect.max.y)
+    const w = o.rect.max.x - o.rect.min.x
+    const h = o.rect.max.y - o.rect.min.y
+    const cx = (o.rect.min.x + o.rect.max.x) / 2
+    const cy = (o.rect.min.y + o.rect.max.y) / 2
+    const angle = o.rotation ?? 0
+    const c = Math.abs(Math.cos(angle))
+    const s = Math.abs(Math.sin(angle))
+    const hx = (c * w + s * h) / 2
+    const hy = (s * w + c * h) / 2
+    include(b, cx - hx, cy - hy, cx + hx, cy + hy)
   }
   return Number.isFinite(b.minX) ? b : null
 }

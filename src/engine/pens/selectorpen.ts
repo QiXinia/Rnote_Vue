@@ -36,7 +36,6 @@ const SEL_OUTLINE = 'rgba(154,153,150,0.941)' // GNOME_BRIGHTS[4], a8 240
 const NODE_OUTLINE = '#1a5fb4' // GNOME_BLUES[4]
 const NODE_FILL_PROXIMITY = 'rgba(153,193,241,0.302)' // GNOME_BLUES[0], a8 77
 const NODE_FILL_DOWN = 'rgba(53,132,228,0.502)' // GNOME_BLUES[2], a8 128
-const NODE_BG = '#ffffff'
 
 export class SelectorPen implements Pen {
   name = PenStyle.Selector
@@ -108,7 +107,15 @@ export class SelectorPen implements Pen {
     }
 
     // 2) clicking on a stroke
-    const hits = engine.store.hitTestPoint(p.docPos, 0, engine.camera.zoom, true)
+    // Hit-test in surface pixels, not document pixels. A zero tolerance makes
+    // thin strokes nearly impossible to select at low zoom, especially on touch.
+    const hitTolerance = p.pointerType === 'touch' ? 9 : 5
+    const hits = engine.store.hitTestPoint(
+      p.docPos,
+      hitTolerance / engine.camera.zoom,
+      engine.camera.zoom,
+      true
+    )
     if (hits.length) {
       const id = hits[0]
       if (p.shift) {
@@ -250,6 +257,7 @@ export class SelectorPen implements Pen {
   }
 
   onUp(ctx: PenContext, p: PointerInfo) {
+    this.pointer = p.docPos.clone()
     const engine = ctx.engine
     const g = this.gesture
     if (g.kind === 'marquee') {
@@ -392,17 +400,47 @@ export class SelectorPen implements Pen {
       docCtx.save()
       this.drawSelectBox(docCtx, b, true, zoom)
 
-      // rotate (circle) node
-      const rotState = g.kind === 'rotate' ? 'down' : this.hoverHandle === 'rotate' ? 'prox' : 'up'
-      this.drawCircleNode(docCtx, layout.rotate, zoom, rotState)
+      // Rnote derives proximity from the live pointer on every frame. Keeping
+      // a cached hover id across a transform leaves the rotate node stuck in
+      // its pressed/hover style after release when the selection has moved.
+      const hovered = this.pointer ? this.hitHandle(ctx, this.pointer) : null
+      const rotState = g.kind === 'rotate' ? 'down' : hovered === 'rotate' ? 'prox' : 'up'
+      const nodeBackground = ctx.engine.document.background.color.toCss()
+      this.drawCircleNode(docCtx, layout.rotate, zoom, rotState, nodeBackground)
 
       // resize (square) nodes
       for (const [id, pos] of layout.corners) {
-        const st = g.kind === 'scale' && this.downHandle === id ? 'down' : this.hoverHandle === id ? 'prox' : 'up'
-        this.drawSquareNode(docCtx, pos, zoom, st)
+        const st = g.kind === 'scale' && this.downHandle === id ? 'down' : hovered === id ? 'prox' : 'up'
+        this.drawSquareNode(docCtx, pos, zoom, st, nodeBackground)
       }
+      if (g.kind === 'rotate' && this.pointer) this.drawRotationIndicator(docCtx, g, zoom)
       docCtx.restore()
     }
+  }
+
+  private drawRotationIndicator(
+    docCtx: CanvasRenderingContext2D,
+    gesture: Extract<Gesture, { kind: 'rotate' }>,
+    zoom: number
+  ) {
+    const angle = Math.atan2(this.pointer!.y - gesture.center.y, this.pointer!.x - gesture.center.x)
+    let delta = angle - gesture.startAngle
+    while (delta > Math.PI) delta -= Math.PI * 2
+    while (delta < -Math.PI) delta += Math.PI * 2
+    const half = 10 / zoom
+
+    docCtx.save()
+    docCtx.translate(gesture.center.x, gesture.center.y)
+    docCtx.rotate(delta)
+    docCtx.strokeStyle = '#f66151'
+    docCtx.lineWidth = 1.5 / zoom
+    docCtx.beginPath()
+    docCtx.moveTo(-half, 0)
+    docCtx.lineTo(half, 0)
+    docCtx.moveTo(0, -half)
+    docCtx.lineTo(0, half)
+    docCtx.stroke()
+    docCtx.restore()
   }
 
   private drawSelectBox(docCtx: CanvasRenderingContext2D, b: Aabb, solid: boolean, zoom: number) {
@@ -419,17 +457,24 @@ export class SelectorPen implements Pen {
     docCtx.setLineDash([])
   }
 
-  private drawSquareNode(docCtx: CanvasRenderingContext2D, pos: Vec2, zoom: number, state: 'up' | 'prox' | 'down') {
-    const half = NODE_HALF_PX / zoom
+  private drawSquareNode(
+    docCtx: CanvasRenderingContext2D,
+    pos: Vec2,
+    zoom: number,
+    state: 'up' | 'prox' | 'down',
+    background: string
+  ) {
+    const inset = 0.75 / zoom
+    const half = NODE_HALF_PX / zoom - inset
     const r = 1 / zoom
-    const x = pos.x - half
-    const y = pos.y - half
+    const x = pos.x - NODE_HALF_PX / zoom + inset
+    const y = pos.y - NODE_HALF_PX / zoom + inset
     const s = half * 2
     docCtx.save()
     docCtx.beginPath()
     if (typeof docCtx.roundRect === 'function') docCtx.roundRect(x, y, s, s, r)
     else docCtx.rect(x, y, s, s)
-    docCtx.fillStyle = NODE_BG
+    docCtx.fillStyle = background
     docCtx.fill()
     if (state === 'prox') {
       docCtx.fillStyle = NODE_FILL_PROXIMITY
@@ -444,12 +489,18 @@ export class SelectorPen implements Pen {
     docCtx.restore()
   }
 
-  private drawCircleNode(docCtx: CanvasRenderingContext2D, pos: Vec2, zoom: number, state: 'up' | 'prox' | 'down') {
-    const radius = NODE_HALF_PX / zoom
+  private drawCircleNode(
+    docCtx: CanvasRenderingContext2D,
+    pos: Vec2,
+    zoom: number,
+    state: 'up' | 'prox' | 'down',
+    background: string
+  ) {
+    const radius = (NODE_HALF_PX - 1.5) / zoom
     docCtx.save()
     docCtx.beginPath()
     docCtx.arc(pos.x, pos.y, radius, 0, Math.PI * 2)
-    docCtx.fillStyle = NODE_BG
+    docCtx.fillStyle = background
     docCtx.fill()
     if (state === 'prox') {
       docCtx.fillStyle = NODE_FILL_PROXIMITY
@@ -458,7 +509,7 @@ export class SelectorPen implements Pen {
       docCtx.fillStyle = NODE_FILL_DOWN
       docCtx.fill()
     }
-    docCtx.lineWidth = 1.5 / zoom
+    docCtx.lineWidth = 3 / zoom
     docCtx.strokeStyle = NODE_OUTLINE
     docCtx.stroke()
     docCtx.restore()
@@ -470,14 +521,24 @@ export class SelectorPen implements Pen {
     if (h === 'rotate') return 'crosshair'
     if (h === 'tl' || h === 'br') return 'nwse-resize'
     if (h === 'tr' || h === 'bl') return 'nesw-resize'
-    const hits = ctx.engine.store.hitTestPoint(p.docPos, 0, ctx.engine.camera.zoom, true)
+    const hitTolerance = (p.pointerType === 'touch' ? 9 : 5) / ctx.engine.camera.zoom
+    const hits = ctx.engine.store.hitTestPoint(p.docPos, hitTolerance, ctx.engine.camera.zoom, true)
     if (hits.length && ctx.engine.store.isSelected(hits[0])) return 'move'
     return 'default'
   }
 
   cancel(ctx: PenContext) {
+    const gesture = this.gesture
+    // Rotation / resize update the selected strokes live for their preview, so
+    // an interrupted pointer gesture must restore its press-time snapshot.
+    if (gesture.kind === 'rotate' || gesture.kind === 'scale') {
+      this.applySnapshot(ctx, gesture.original)
+    }
     this.gesture = { kind: 'none' }
     this.downHandle = null
+    // Marquee and move previews are renderer caches; discard them even when
+    // the gesture was cancelled instead of receiving a normal pointerup.
+    ctx.endSelect()
     ctx.render()
   }
 }

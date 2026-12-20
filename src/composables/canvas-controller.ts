@@ -47,6 +47,11 @@ export class CanvasController {
   dpr = 1
 
   private pointers = new Map<number, { x: number; y: number; type: string }>()
+  // Pointer Events can interleave input from multiple devices. Keep the pen
+  // which received pointerdown paired with that pointer id; otherwise a second
+  // pointer's move/up can extend or prematurely finish the first pointer's
+  // stroke (and switching pens mid-stroke can strand the original pen state).
+  private pointerPens = new Map<number, Pen | null>()
   private panGesture: { id: number; lastX: number; lastY: number } | null = null
   private pinch: { dist: number; zoom: number; cx: number; cy: number } | null = null
   private zoomSettleTimer: ReturnType<typeof setTimeout> | null = null
@@ -92,6 +97,7 @@ export class CanvasController {
       screenSize: new Vec2(window.innerWidth, window.innerHeight),
       beginMarquee: () => this.renderer?.beginMarquee(),
       beginMoveSel: () => this.renderer?.beginMove(),
+      beginMoveStrokes: (ids, moveOverlay) => this.renderer?.beginMoveStrokes(ids, moveOverlay),
       beginTransformSel: () => this.renderer?.beginTransform(),
       moveSelect: (dx, dy) => this.renderer?.moveSelect(dx, dy),
       endSelect: () => {
@@ -117,7 +123,7 @@ export class CanvasController {
     c.addEventListener('pointerdown', this.onPointerDown)
     c.addEventListener('pointermove', this.onPointerMove)
     window.addEventListener('pointerup', this.onPointerUp)
-    window.addEventListener('pointercancel', this.onPointerUp)
+    window.addEventListener('pointercancel', this.onPointerCancel)
     c.addEventListener('pointerleave', this.onPointerLeave)
     c.addEventListener('wheel', this.onWheel, { passive: false })
     c.addEventListener('dblclick', this.onDblClick)
@@ -152,7 +158,7 @@ export class CanvasController {
     c.removeEventListener('pointerdown', this.onPointerDown)
     c.removeEventListener('pointermove', this.onPointerMove)
     window.removeEventListener('pointerup', this.onPointerUp)
-    window.removeEventListener('pointercancel', this.onPointerUp)
+    window.removeEventListener('pointercancel', this.onPointerCancel)
     c.removeEventListener('pointerleave', this.onPointerLeave)
     c.removeEventListener('wheel', this.onWheel)
     c.removeEventListener('dblclick', this.onDblClick)
@@ -164,6 +170,10 @@ export class CanvasController {
     window.removeEventListener('keyup', this.onKeyUp)
     window.removeEventListener('resize', this.onResize)
     cancelAnimationFrame(this.rafId)
+    if (this.zoomSettleTimer) clearTimeout(this.zoomSettleTimer)
+    if (this.wheelPanTimer) clearTimeout(this.wheelPanTimer)
+    this.pointerPens.clear()
+    this.pointers.clear()
     setImageFrameNotifier(null)
   }
 
@@ -387,11 +397,19 @@ export class CanvasController {
         cx: (a.x + b.x) / 2,
         cy: (a.y + b.y) / 2
       }
-      this.activePen()?.cancel?.(this.penContext)
+      // A second touch cancels the first touch's drawing gesture. Clear both
+      // ownership entries so their eventual pointerup events cannot commit it.
+      for (const [id, point] of this.pointers) {
+        if (point.type !== 'touch') continue
+        this.pointerPens.get(id)?.cancel?.(this.penContext)
+        this.pointerPens.set(id, null)
+      }
+      this.pointerPens.set(e.pointerId, null)
       return
     }
 
     if (this.isCameraGesture(e, info)) {
+      this.pointerPens.set(e.pointerId, null)
       this.panGesture = { id: e.pointerId, lastX: e.clientX, lastY: e.clientY }
       this.canvas.style.cursor = 'grabbing'
       // Snapshot the current high-quality frame; subsequent move frames blit it.
@@ -399,9 +417,18 @@ export class CanvasController {
       return
     }
 
+    // This editor has one active drawing gesture at a time. Ignore a second
+    // device's down rather than feeding it into the first pen's state machine.
+    if ([...this.pointerPens.values()].some((pen) => pen !== null)) {
+      this.pointerPens.set(e.pointerId, null)
+      return
+    }
+
     // offset-camera tool handled by pen; prevent pen drawing for non-primary
     this.lastPointer = info
-    this.activePen()?.onDown(this.penContext, info)
+    const pen = this.activePen()
+    this.pointerPens.set(e.pointerId, pen)
+    pen?.onDown(this.penContext, info)
   }
 
   onPointerMove = (e: PointerEvent) => {
@@ -464,7 +491,16 @@ export class CanvasController {
         coalesced = []
       }
     }
-    const pen = this.activePen()
+    // Only the pointer that began a gesture may update that pen. Uncaptured
+    // hover moves still drive cursor previews, but never contaminate another
+    // pointer's in-progress stroke.
+    const owner = this.pointerPens.get(e.pointerId)
+    const anotherPointerDrawing = [...this.pointerPens.entries()].some(
+      ([id, activePen]) => id !== e.pointerId && activePen !== null
+    )
+    if (this.pointerPens.has(e.pointerId) && !owner) return
+    if (!this.pointerPens.has(e.pointerId) && anotherPointerDrawing) return
+    const pen = owner ?? this.activePen()
     if (!pen) return
     if (coalesced.length > 1) {
       for (const ce of coalesced) {
@@ -489,13 +525,32 @@ export class CanvasController {
       this.renderer?.endPan()
       this.requestFrame()
     }
-    if (this.pointers.has(e.pointerId)) {
-      this.activePen()?.onUp(this.penContext, info)
-    }
+    const owner = this.pointerPens.get(e.pointerId)
+    if (owner) owner.onUp(this.penContext, info)
+    this.pointerPens.delete(e.pointerId)
     this.pointers.delete(e.pointerId)
     const touchPts = [...this.pointers.values()].filter((p) => p.type === 'touch')
     if (touchPts.length < 2) this.pinch = null
     if (e.pointerType === 'pen' && this.penEraserOverride) this.penEraserOverride = false
+  }
+
+  // pointercancel is not a successful pen-up: browsers emit it when input is
+  // interrupted (device switch, OS gesture, capture loss). Committing here
+  // turned interrupted strokes into accidental partial marks.
+  onPointerCancel = (e: PointerEvent) => {
+    const owner = this.pointerPens.get(e.pointerId)
+    owner?.cancel?.(this.penContext)
+    this.pointerPens.delete(e.pointerId)
+    this.pointers.delete(e.pointerId)
+    if (this.panGesture?.id === e.pointerId) {
+      this.panGesture = null
+      this.canvas.style.cursor = ''
+      this.renderer?.endPan()
+    }
+    if (e.pointerType === 'pen' && this.penEraserOverride) this.penEraserOverride = false
+    const touchPts = [...this.pointers.values()].filter((p) => p.type === 'touch')
+    if (touchPts.length < 2) this.pinch = null
+    this.requestFrame()
   }
 
   onPointerLeave = () => {
@@ -697,7 +752,11 @@ export class CanvasController {
     }
     if (ctrl && key === 'v') {
       if (eng.clipboard.length) {
-        eng.paste()
+        // Place pasted strokes at the current canvas pointer, like a context-menu
+        // paste. If the canvas has not seen a pointer yet, use the viewport
+        // centre rather than nudging an arbitrary source position off-screen.
+        const anchor = this.lastPointer?.docPos ?? eng.camera.screenToDoc(eng.camera.viewportSize.mul(0.5))
+        eng.paste(anchor)
         this.requestFrame()
         e.preventDefault()
       }

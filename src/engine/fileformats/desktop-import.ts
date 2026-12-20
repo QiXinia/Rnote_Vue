@@ -132,6 +132,21 @@ function cuboidAabb(o: any, affine?: Affine): Aabb {
   return Aabb.fromPoints(pts)
 }
 
+function rectFrameAabb(cuboid: any, t: Affine): Aabb {
+  let hx = 0
+  let hy = 0
+  const he = cuboid?.half_extents ?? cuboid?.halfExtents
+  if (Array.isArray(he)) [hx, hy] = he
+  else if (he) {
+    hx = he.x ?? 0
+    hy = he.y ?? 0
+  }
+  const sx = Math.hypot(t.a, t.b)
+  const sy = Math.hypot(t.c, t.d)
+  const center = new Vec2(t.e, t.f)
+  return Aabb.fromHalfExtents(center, new Vec2(Math.abs(hx * sx), Math.abs(hy * sy)))
+}
+
 function cubicPoint(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, t: number): Vec2 {
   const u = 1 - t
   const x = u ** 3 * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t ** 3 * p3.x
@@ -598,7 +613,7 @@ function mapBitmap(o: any, chrono?: ChronoInfo): BitmapImageStroke | null {
     if (!b64) return null
     const rect = o.rectangle ?? img?.rectangle
     const t = rectAffine(rect)
-    const aabb = cuboidAabb(rect?.cuboid, t)
+    const aabb = rectFrameAabb(rect?.cuboid, t)
     const pw = img?.pixel_width ?? Math.round(aabb.width())
     const ph = img?.pixel_height ?? Math.round(aabb.height())
     const declaredPremultiplied = String(img?.memory_format ?? '').toLowerCase().includes('premultiplied')
@@ -612,6 +627,7 @@ function mapBitmap(o: any, chrono?: ChronoInfo): BitmapImageStroke | null {
     }
     const dataUrl = rawRgbaToDataUrl(b64, pw, ph, premultiplied) ?? `data:image/png;base64,${b64}`
     const stroke = new BitmapImageStroke(dataUrl, aabb, pw, ph)
+    stroke.rotation = affineRotation(t)
     stroke.layer = chrono?.explicit ? chrono.layer : StrokeLayer.Image
     return stroke
   } catch (e) {
@@ -630,8 +646,9 @@ function mapVector(o: any, chrono?: ChronoInfo): VectorImageStroke | null {
     }
     const rect = o.rectangle ?? o.rect
     const t = rectAffine(rect)
-    const aabb = cuboidAabb(rect?.cuboid, t)
+    const aabb = rectFrameAabb(rect?.cuboid, t)
     const stroke = new VectorImageStroke(svg, aabb)
+    stroke.rotation = affineRotation(t)
     stroke.layer = chrono?.explicit ? chrono.layer : StrokeLayer.Image
     return stroke
   } catch (e) {

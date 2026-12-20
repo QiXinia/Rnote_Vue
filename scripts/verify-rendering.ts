@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
-import { Vec2 } from '../src/compose/geometry'
+import { Vec2, Aabb, Transform } from '../src/compose/geometry'
 import {
   ArrowHeadStyle,
   ArrowShape,
+  LineShape,
   QuadBezShape
 } from '../src/compose/shapes/shape'
 import {
@@ -10,11 +11,25 @@ import {
   SmoothOptions
 } from '../src/compose/style/options'
 import { ShapeStroke } from '../src/engine/strokes/shapestroke'
+import { VectorImageStroke } from '../src/engine/strokes/imagestroke'
+import { StrokeStore } from '../src/engine/store/store'
 import {
   applyDocumentTransform,
   selectionPreviewDocOffset
 } from '../src/engine/render/renderer'
 import { COLOR_PICKER_SWATCHES } from '../src/compose/style/color'
+
+// Rotated image strokes keep their orientation, true rotated bounds, and
+// serialized state instead of collapsing back to an axis-aligned rectangle.
+const image = new VectorImageStroke('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><rect width="100" height="50"/></svg>', new Aabb(new Vec2(0, 0), new Vec2(100, 50)))
+image.transform(Transform.rotation(Math.PI / 2, image.rect.center()))
+assert.ok(Math.abs(image.rotation - Math.PI / 2) < 1e-10)
+assert.ok(Math.abs(image.bounds().width() - 50) < 1e-8)
+assert.ok(Math.abs(image.bounds().height() - 100) < 1e-8)
+assert.match(image.toSVG(), /rotate\(90\)/)
+const imageCopy = VectorImageStroke.fromJSON(image.toJSON())
+assert.ok(Math.abs(imageCopy.rotation - image.rotation) < 1e-10)
+assert.ok(Math.abs(imageCopy.bounds().width() - image.bounds().width()) < 1e-8)
 
 const smooth = SmoothOptions.default()
 smooth.stroke_width = 4
@@ -23,6 +38,25 @@ rough.stroke_width = 6
 rough.seed = 42
 const smoothStyle = { stroke: smooth, rough, roughEnabled: false }
 const roughStyle = { stroke: smooth, rough, roughEnabled: true }
+
+// Rectangle and polygon selection match Rnote's hitbox-containment semantics:
+// touching only part of a stroke is not enough to select it.
+const selectionStore = new StrokeStore()
+const selectableLine = new ShapeStroke(
+  [new LineShape(new Vec2(20, 20), new Vec2(30, 30))],
+  { smooth, rough, roughEnabled: false }
+)
+const selectableId = selectionStore.addStroke(selectableLine)
+assert.deepEqual(selectionStore.hitTestAabb(Aabb.new(new Vec2(25, 25), new Vec2(35, 35)), true), [])
+assert.deepEqual(selectionStore.hitTestAabb(Aabb.new(new Vec2(15, 15), new Vec2(35, 35)), true), [selectableId])
+assert.deepEqual(
+  selectionStore.hitTestPolygon([new Vec2(25, 15), new Vec2(35, 15), new Vec2(35, 35), new Vec2(25, 35)]),
+  []
+)
+assert.deepEqual(
+  selectionStore.hitTestPolygon([new Vec2(15, 15), new Vec2(35, 15), new Vec2(35, 35), new Vec2(15, 35)]),
+  [selectableId]
+)
 
 // Native rnote Arrow::to_kurbo is a stem plus an open 13π/16 chevron.
 const arrow = new ArrowShape(new Vec2(10, 20), new Vec2(110, 20))
