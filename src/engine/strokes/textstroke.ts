@@ -287,15 +287,29 @@ export class TextStroke implements Stroke {
   }
 
   measureHeight(): number {
-    const key = `${this.html}|${this.width}|${this.scale}`
+    const s = this.textStyle
+    // Style changes affect both wrapping and line height. Text editing mutates a
+    // TextStroke in place, so caching only by markup/width left old bounds after
+    // changing the font, size, alignment or base style.
+    const key = JSON.stringify([
+      this.html,
+      this.width,
+      this.scale,
+      s.family,
+      s.size,
+      s.weight,
+      s.color.toHex8(),
+      s.italic,
+      s.underline,
+      s.strike,
+      s.alignment
+    ])
     if (key === this.cacheKey) return this.cachedHeight
     const measureCtx = getMeasureCtx()
     const paragraphs = this.parse()
     let y = 0
     for (const p of paragraphs) {
-      const before = y
-      this.layoutParagraph(measureCtx, p, y)
-      const lines = this.layoutParagraph(measureCtx, p, before)
+      const lines = this.layoutParagraph(measureCtx, p, y)
       y += lines.reduce((m, l) => Math.max(m, l.height), this.textStyle.size * 1.2)
     }
     this.cachedHeight = Math.max(y, this.textStyle.size * 1.2)
@@ -337,11 +351,15 @@ export class TextStroke implements Stroke {
     const x = r(this.translation.x)
     const y = r(this.translation.y)
     const rot = r((this.rotation * 180) / Math.PI)
+    const scale = r(this.scale)
     const content = this.html
       .replace(/<br>/g, '<br/>')
       .replace(/font-weight:\s*bold/g, 'font-weight:bold')
     const divStyle = `margin:0;width:${w}px;font-family:${cssFamily(this.textStyle.family)};font-size:${this.textStyle.size}px;color:${this.textStyle.color.toHex()};font-weight:${this.textStyle.weight};text-align:${mapAlign(this.textStyle.alignment)};`
-    return `<g transform="rotate(${rot} ${x} ${y})"><foreignObject x="${x}" y="${y}" width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml" style="${divStyle}">${content}</div></foreignObject></g>`
+    // Keep SVG placement identical to draw(): translate, rotate, then scale the
+    // local text box. The former implementation rotated around x/y but omitted
+    // scale, so transformed text was exported at the wrong size.
+    return `<g transform="translate(${x} ${y}) rotate(${rot}) scale(${scale})"><foreignObject x="0" y="0" width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml" style="${divStyle}">${content}</div></foreignObject></g>`
   }
 
   toJSON(): StrokeJSON {

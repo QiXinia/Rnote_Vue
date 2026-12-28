@@ -1,12 +1,16 @@
 <script setup lang="ts">
+import { defineAsyncComponent } from 'vue'
 import { useAppStore } from '../../stores/app'
-import ExportDialog from './ExportDialog.vue'
-import ImportDialog from './ImportDialog.vue'
-import DocumentSettingsDialog from './DocumentSettingsDialog.vue'
-import AboutDialog from './AboutDialog.vue'
-import ShortcutsDialog from './ShortcutsDialog.vue'
-import ConfirmDialog from './ConfirmDialog.vue'
-import CloseTabDialog from './CloseTabDialog.vue'
+
+// Keep rarely used dialogs out of the initial UI chunk. They are loaded only
+// when the matching action is opened.
+const ExportDialog = defineAsyncComponent(() => import('./ExportDialog.vue'))
+const ImportDialog = defineAsyncComponent(() => import('./ImportDialog.vue'))
+const DocumentSettingsDialog = defineAsyncComponent(() => import('./DocumentSettingsDialog.vue'))
+const AboutDialog = defineAsyncComponent(() => import('./AboutDialog.vue'))
+const ShortcutsDialog = defineAsyncComponent(() => import('./ShortcutsDialog.vue'))
+const ConfirmDialog = defineAsyncComponent(() => import('./ConfirmDialog.vue'))
+const CloseTabDialog = defineAsyncComponent(() => import('./CloseTabDialog.vue'))
 
 const store = useAppStore()
 </script>

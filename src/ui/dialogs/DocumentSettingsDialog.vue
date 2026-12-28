@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '../../stores/app'
 import { FormatPredefined, Orientation, FORMAT_PREDEFINED_LABELS } from '../../engine/document/format'
@@ -17,6 +17,7 @@ import RnUnitEntry from '../widgets/RnUnitEntry.vue'
 const store = useAppStore()
 const { t } = useI18n()
 const e = computed(() => store.engine!)
+const lockPageRatio = ref(false)
 
 const layouts = [
   { v: Layout.FixedSize, label: 'Fixed Size' },
@@ -72,14 +73,20 @@ const layoutVal = computed({
 const widthPx = computed({
   get: () => e.value.document.format.width,
   set: (v) => {
-    e.value.document.format.setWidth(v)
+    const format = e.value.document.format
+    const ratio = format.width / Math.max(format.height, 1)
+    format.setWidth(v)
+    if (lockPageRatio.value && ratio > 0) format.setHeight(v / ratio)
     changed()
   }
 })
 const heightPx = computed({
   get: () => e.value.document.format.height,
   set: (v) => {
-    e.value.document.format.setHeight(v)
+    const format = e.value.document.format
+    const ratio = format.width / Math.max(format.height, 1)
+    format.setHeight(v)
+    if (lockPageRatio.value && ratio > 0) format.setWidth(v * ratio)
     changed()
   }
 })
@@ -162,6 +169,11 @@ const patColor = computed({
           <ActionRow :title="t('Height')">
             <template #suffix><RnUnitEntry v-model="heightPx" :dpi="e.document.format.dpi" :min="10" :max="10000" :step="1" :width="110" /></template>
           </ActionRow>
+          <SwitchRow
+            v-model="lockPageRatio"
+            :title="t('Lock Aspect Ratio')"
+            :subtitle="t('Keep the current width-to-height ratio when resizing the page')"
+          />
           <ActionRow :title="t('Dpi')">
             <template #suffix><RnNumberInput v-model="dpiVal" :min="36" :max="600" :step="1" :width="150" /></template>
           </ActionRow>

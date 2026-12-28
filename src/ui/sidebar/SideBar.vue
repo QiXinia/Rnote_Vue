@@ -34,8 +34,8 @@ const { t } = useI18n()
 
 <style scoped>
 .sidebar-shell {
-  width: min(550px, 30vw);
-  min-width: 500px;
+  width: min(550px, 82vw);
+  min-width: min(500px, 82vw);
   height: 100%;
   display: flex;
   flex-direction: column;

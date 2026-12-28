@@ -1,8 +1,11 @@
 <script setup lang="ts">
 // Custom drop-down, porting libadwaita's AdwComboRow: a trigger showing the
 // current value and a popover list of options. Replaces native <select>.
-import { ref, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, nextTick, onMounted, onBeforeUnmount, watch, useAttrs } from 'vue'
 import RnoteIcon from '../icons/RnoteIcon.vue'
+
+defineOptions({ inheritAttrs: false })
+const attrs = useAttrs()
 
 export interface RnSelectOption {
   value: string | number
@@ -54,33 +57,53 @@ function onDocKey(e: KeyboardEvent) {
     e.stopPropagation()
   }
 }
+function onResize() {
+  void positionPanel()
+}
 onMounted(() => {
   window.addEventListener(CloseName, closeFromEvent)
   window.addEventListener('keydown', onDocKey, true)
+  window.addEventListener('resize', onResize)
   syncSelected()
 })
 onBeforeUnmount(() => {
   window.removeEventListener(CloseName, closeFromEvent)
   window.removeEventListener('keydown', onDocKey, true)
+  window.removeEventListener('resize', onResize)
 })
+
+async function positionPanel() {
+  const trigger = triggerEl.value
+  const panel = panelEl.value
+  if (!trigger || !panel || !open.value) return
+  const r = trigger.getBoundingClientRect()
+  const pw = Math.min(props.width, window.innerWidth - 16)
+  const ph = panel.offsetHeight
+  const gap = 4
+  const below = window.innerHeight - r.bottom - 8
+  const above = r.top - 8
+  const openBelow = ph + gap <= below || below >= above
+  const top = openBelow
+    ? Math.min(r.bottom + gap, window.innerHeight - ph - 8)
+    : Math.max(8, r.top - ph - gap)
+  const left = Math.max(8, Math.min(r.left, window.innerWidth - pw - 8))
+  popStyle.value = { left: `${left}px`, top: `${top}px`, width: `${pw}px` }
+}
 
 async function toggle() {
   if (props.disabled) return
-  if (!open.value) window.dispatchEvent(new CustomEvent(CloseName, { detail: triggerEl.value }))
-  open.value = !open.value
-  if (open.value) {
+  if (!open.value) {
+    window.dispatchEvent(new CustomEvent(CloseName, { detail: triggerEl.value }))
     syncSelected()
     const idx = props.options.findIndex((o) => o.value === props.modelValue)
     activeIndex.value = idx >= 0 ? idx : 0
+    const pw = Math.min(props.width, window.innerWidth - 16)
+    popStyle.value = { left: '8px', top: '8px', width: `${pw}px` }
+    open.value = true
     await nextTick()
-    const r = triggerEl.value!.getBoundingClientRect()
-    const pw = props.width
-    const ph = panelEl.value?.offsetHeight ?? 60
-    let top = r.bottom + 6
-    if (top + ph > window.innerHeight - 8) top = r.top - ph - 6
-    let left = r.left
-    left = Math.max(8, Math.min(left, window.innerWidth - pw - 8))
-    popStyle.value = { left: `${left}px`, top: `${Math.max(8, top)}px`, width: `${pw}px` }
+    await positionPanel()
+  } else {
+    open.value = false
   }
 }
 function choose(o: RnSelectOption) {
@@ -105,6 +128,7 @@ function onKey(e: KeyboardEvent) {
   }
   // Open combo: arrow keys move the highlighted row, Enter/Space picks it
   // (mirrors libadwaita AdwComboRow popover navigation).
+  if (!n) return
   if (e.key === 'ArrowDown') {
     e.preventDefault(); activeIndex.value = (activeIndex.value + 1) % n; scrollActive()
   } else if (e.key === 'ArrowUp') {
@@ -125,10 +149,14 @@ defineExpose({ close: () => (open.value = false) })
 <template>
   <button
     ref="triggerEl"
+    v-bind="attrs"
     type="button"
     class="rn-select"
     :class="{ open, disabled }"
     :style="{ width: width + 'px' }"
+    :aria-expanded="open"
+    aria-haspopup="listbox"
+    :disabled="disabled"
     @click.stop="toggle"
     @keydown="onKey"
   >
@@ -139,9 +167,11 @@ defineExpose({ close: () => (open.value = false) })
     <RnoteIcon name="chevron-down" class="sel-chevron" />
   </button>
   <Teleport to="body">
-    <template v-if="open">
-      <div class="popover-backdrop" @click.stop="open = false" @contextmenu.prevent="open = false"></div>
-      <div ref="panelEl" class="rn-select-pop" :style="popStyle" @click.stop>
+    <Transition name="select-backdrop">
+      <div v-if="open" class="popover-backdrop" @click.stop="open = false" @contextmenu.prevent="open = false"></div>
+    </Transition>
+    <Transition name="select-pop">
+      <div v-if="open" ref="panelEl" class="rn-select-pop" :style="popStyle" role="listbox" @click.stop>
         <button
           v-for="(o, i) in options"
           :key="String(o.value)"
@@ -149,6 +179,8 @@ defineExpose({ close: () => (open.value = false) })
           class="rn-option"
           :data-value="String(o.value)"
           :class="{ active: o.value === modelValue, keyhover: open && i === activeIndex }"
+          role="option"
+          :aria-selected="o.value === modelValue"
           @click="choose(o)"
           @mousemove="activeIndex = i"
         >
@@ -157,12 +189,13 @@ defineExpose({ close: () => (open.value = false) })
           <RnoteIcon v-if="o.value === modelValue" name="check" class="opt-check" />
         </button>
       </div>
-    </template>
+    </Transition>
   </Teleport>
 </template>
 
 <style scoped>
 .rn-select {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -205,7 +238,7 @@ defineExpose({ close: () => (open.value = false) })
   width: 17px;
   height: 17px;
 }
-.rn-select.disabled {
+.rn-select:disabled {
   opacity: 0.5;
   cursor: default;
 }
@@ -216,23 +249,47 @@ defineExpose({ close: () => (open.value = false) })
 .rn-select-pop {
   position: fixed;
   z-index: 130;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+  max-height: min(60vh, calc(100vh - 16px));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--popover-bg);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 10px;
   box-shadow: var(--shadow-pop);
-  padding: 6px;
-  max-height: 60vh;
-  overflow-y: auto;
+  padding: 4px;
+}
+.select-pop-enter-active,
+.select-pop-leave-active {
+  transition: opacity 120ms ease, transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform-origin: top left;
+}
+.select-pop-enter-from,
+.select-pop-leave-to {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.98);
+}
+.select-backdrop-enter-active,
+.select-backdrop-leave-active {
+  transition: opacity 120ms ease;
+}
+.select-backdrop-enter-from,
+.select-backdrop-leave-to {
+  opacity: 0;
 }
 .rn-option {
   display: flex;
   align-items: center;
   gap: 9px;
+  box-sizing: border-box;
+  min-height: 32px;
   width: 100%;
-  padding: 7px 9px;
+  padding: 6px 8px;
   border: none;
   background: transparent;
-  border-radius: 8px;
+  border-radius: 7px;
   color: var(--fg);
   font-size: 13px;
   cursor: pointer;

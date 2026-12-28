@@ -140,6 +140,11 @@ function padFg(c: Color) {
   if (c.a === 0) return 'var(--fg)'
   return c.luma() < 0.7 ? '#ffffff' : '#77767b'
 }
+function swatchStyle(c: Color): Record<string, string> {
+  // Paint the color above (not below) the checkerboard. Opaque colors hide the
+  // checker completely; only alpha colors reveal it.
+  return { '--swatch-color': c.toCss(), color: padFg(c) }
+}
 function selectTarget(which: 'stroke' | 'fill') {
   target.value = which
   activeSetter.value = null
@@ -174,14 +179,14 @@ function onWindowResize() {
         <button
           class="color-pad"
           :class="{ checked: target === 'stroke' }"
-          :style="{ backgroundColor: strokeColor.toCss(), color: padFg(strokeColor) }"
+          :style="swatchStyle(strokeColor)"
           v-tip="t('Stroke Color')"
           @click="selectTarget('stroke')"
         ><RnoteIcon name="stroke-color" class="pad-icon" /></button>
         <button
           class="color-pad"
           :class="{ checked: target === 'fill' }"
-          :style="{ backgroundColor: fillColor.toCss(), color: padFg(fillColor) }"
+          :style="swatchStyle(fillColor)"
           v-tip="t('Fill Color')"
           @click="selectTarget('fill')"
         ><RnoteIcon name="fill-color" class="pad-icon" /></button>
@@ -193,7 +198,7 @@ function onWindowResize() {
           :key="i"
           class="color-setter"
           :class="{ checked: isActive(i) }"
-          :style="{ backgroundColor: c.toCss(), color: padFg(c) }"
+          :style="swatchStyle(c)"
           v-tip="c.a === 0 ? t('No color') : c.toHex8()"
           @click="pick(c, i)"
         ></button>
@@ -207,12 +212,14 @@ function onWindowResize() {
     <div class="active-caption">{{ caption }}</div>
 
     <Teleport to="body">
-      <template v-if="customOpen">
-        <div class="popover-backdrop" @click.stop="customOpen = false" @contextmenu.prevent="customOpen = false"></div>
-        <div ref="popEl" class="custom-color-pop" :style="popPos" @click.stop>
+      <Transition name="color-backdrop">
+        <div v-if="customOpen" class="popover-backdrop" @click.stop="customOpen = false" @contextmenu.prevent="customOpen = false"></div>
+      </Transition>
+      <Transition name="color-pop">
+        <div v-if="customOpen" ref="popEl" class="custom-color-pop" :style="popPos" @click.stop>
           <ColorDialog :model-value="activeColor" :with-alpha="true" @update:model-value="apply" @view="onDialogView" />
         </div>
-      </template>
+      </Transition>
     </Teleport>
   </div>
 </template>
@@ -241,12 +248,12 @@ function onWindowResize() {
   height: 34px;
   padding: 0;
   border: 1px solid var(--border);
-  background-blend-mode: screen;
+  background-color: transparent;
   background-image:
-    linear-gradient(45deg, rgba(15, 15, 15, 0.33) 25%, transparent 25%, transparent 75%, rgba(15, 15, 15, 0.33) 75%, rgba(15, 15, 15, 0.33)),
-    linear-gradient(45deg, rgba(15, 15, 15, 0.33) 25%, transparent 25%, transparent 75%, rgba(15, 15, 15, 0.33) 75%, rgba(15, 15, 15, 0.33));
-  background-size: 18px 18px;
-  background-position: 0 0, 9px 9px;
+    linear-gradient(var(--swatch-color), var(--swatch-color)),
+    repeating-conic-gradient(#cfcfcf 0% 25%, #ffffff 0% 50%);
+  background-size: 100% 100%, 18px 18px;
+  background-position: 0 0, 0 0;
   transition: filter 0.15s ease-out;
 }
 .color-pad { border-radius: 4px; }
@@ -300,6 +307,24 @@ function onWindowResize() {
   border-bottom-right-radius: 2px;
 }
 .custom-color-wrap { position: relative; }
+.color-backdrop-enter-active,
+.color-backdrop-leave-active {
+  transition: opacity 140ms ease;
+}
+.color-backdrop-enter-from,
+.color-backdrop-leave-to {
+  opacity: 0;
+}
+.color-pop-enter-active,
+.color-pop-leave-active {
+  transition: opacity 150ms ease, transform 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform-origin: top right;
+}
+.color-pop-enter-from,
+.color-pop-leave-to {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.98);
+}
 .custom-color-pop {
   position: fixed;
   z-index: 130;
@@ -328,8 +353,8 @@ function onWindowResize() {
   .color-setter {
     width: 28px;
     height: 28px;
-    background-size: 14px 14px;
-    background-position: 0 0, 7px 7px;
+    background-size: 100% 100%, 14px 14px;
+    background-position: 0 0, 0 0;
   }
   .pad-icon {
     width: 14px;

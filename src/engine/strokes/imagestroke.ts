@@ -40,6 +40,8 @@ export class BitmapImageStroke implements Stroke {
   // native pixel dimensions
   pixelWidth: number
   pixelHeight: number
+  // Orientation in document space. rect remains the unrotated local frame.
+  rotation = 0
   layer = StrokeLayer.Image
   image: HTMLImageElement | null = null
   private loading = false
@@ -72,7 +74,7 @@ export class BitmapImageStroke implements Stroke {
   }
 
   bounds(): Aabb {
-    return this.rect
+    return this.rect.transform(Transform.rotation(this.rotation, this.rect.center()))
   }
 
   draw(ctx: CanvasRenderingContext2D) {
@@ -82,25 +84,42 @@ export class BitmapImageStroke implements Stroke {
     ctx.globalAlpha = this.opacity
     ctx.imageSmoothingEnabled = true
     ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(this.image, this.rect.min.x, this.rect.min.y, this.rect.width(), this.rect.height())
+    const center = this.rect.center()
+    ctx.translate(center.x, center.y)
+    ctx.rotate(this.rotation)
+    ctx.drawImage(this.image, -this.rect.width() / 2, -this.rect.height() / 2, this.rect.width(), this.rect.height())
     ctx.restore()
   }
 
   toSVG(): string {
-    return `<image x="${r(this.rect.min.x)}" y="${r(this.rect.min.y)}" width="${r(this.rect.width())}" height="${r(this.rect.height())}" href="${this.dataUrl}"/>`
+    const center = this.rect.center()
+    const x = -this.rect.width() / 2
+    const y = -this.rect.height() / 2
+    const image = `<image x="${r(x)}" y="${r(y)}" width="${r(this.rect.width())}" height="${r(this.rect.height())}" href="${this.dataUrl}"/>`
+    return `<g transform="translate(${r(center.x)} ${r(center.y)}) rotate(${r((this.rotation * 180) / Math.PI)})">${image}</g>`
   }
 
   translate(d: Vec2) {
     this.rect = this.rect.translate(d)
   }
   transform(t: Transform) {
-    this.rect = this.rect.transform(t)
+    const center = t.transformPoint(this.rect.center())
+    const scale = t.scale
+    const width = this.rect.width() * scale.x
+    const height = this.rect.height() * scale.y
+    this.rotation += t.rotation
+    this.rect = new Aabb(
+      new Vec2(center.x - width / 2, center.y - height / 2),
+      new Vec2(center.x + width / 2, center.y + height / 2)
+    )
   }
   hitTest(p: Vec2, _c: StrokeHitContext): boolean {
-    return this.rect.extend_by(4).contains(p)
+    const center = this.rect.center()
+    const local = Transform.rotation(-this.rotation, center).transformPoint(p)
+    return this.rect.extend_by(4).contains(local)
   }
   intersectsAabb(box: Aabb): boolean {
-    return box.intersects(this.rect)
+    return box.intersects(this.bounds())
   }
   invertColors() {
     // images keep their colours
@@ -109,6 +128,7 @@ export class BitmapImageStroke implements Stroke {
     const copy = new BitmapImageStroke(this.dataUrl, this.rect.clone(), this.pixelWidth, this.pixelHeight)
     copy.layer = this.layer
     copy.opacity = this.opacity
+    copy.rotation = this.rotation
     return copy
   }
 
@@ -120,6 +140,7 @@ export class BitmapImageStroke implements Stroke {
       rect: { min: { x: this.rect.min.x, y: this.rect.min.y }, max: { x: this.rect.max.x, y: this.rect.max.y } },
       pixel_width: this.pixelWidth,
       pixel_height: this.pixelHeight,
+      rotation: this.rotation,
       opacity: this.opacity,
       layer: this.layer
     }
@@ -129,6 +150,7 @@ export class BitmapImageStroke implements Stroke {
     const rect = new Aabb(new Vec2(o.rect.min.x, o.rect.min.y), new Vec2(o.rect.max.x, o.rect.max.y))
     const s = new BitmapImageStroke(o.data_url, rect, o.pixel_width ?? 0, o.pixel_height ?? 0, o.id)
     s.opacity = o.opacity ?? 1
+    s.rotation = o.rotation ?? 0
     s.layer = o.layer ?? StrokeLayer.Image
     return s
   }
@@ -142,6 +164,7 @@ export class VectorImageStroke implements Stroke {
   svgSource: string
   dataUrl: string
   rect: Aabb
+  rotation = 0
   layer = StrokeLayer.Image
   opacity = 1
   image: HTMLImageElement | null = null
@@ -179,7 +202,7 @@ export class VectorImageStroke implements Stroke {
   }
 
   bounds(): Aabb {
-    return this.rect
+    return this.rect.transform(Transform.rotation(this.rotation, this.rect.center()))
   }
 
   // Re-rasterise the SVG at the on-device pixel size it occupies, so zooming in
@@ -219,34 +242,55 @@ export class VectorImageStroke implements Stroke {
     const eff = Math.hypot(m.a, m.b) || zoom
     const source = this.ensureRaster(Math.max(eff, 1))
     const drawable: CanvasImageSource = source ?? this.image
-    ctx.drawImage(drawable, this.rect.min.x, this.rect.min.y, this.rect.width(), this.rect.height())
+    const center = this.rect.center()
+    ctx.translate(center.x, center.y)
+    ctx.rotate(this.rotation)
+    ctx.drawImage(drawable, -this.rect.width() / 2, -this.rect.height() / 2, this.rect.width(), this.rect.height())
     ctx.restore()
   }
 
   toSVG(): string {
     // Inline the original, resolution-independent SVG (true vector export)
     // instead of wrapping a rasterised <image>.
-    const inlined = inlineSvg(this.svgSource, this.rect)
-    if (inlined) return inlined
-    return `<image x="${r(this.rect.min.x)}" y="${r(this.rect.min.y)}" width="${r(this.rect.width())}" height="${r(this.rect.height())}" href="${this.dataUrl}"/>`
+    const center = this.rect.center()
+    const localRect = new Aabb(
+      new Vec2(-this.rect.width() / 2, -this.rect.height() / 2),
+      new Vec2(this.rect.width() / 2, this.rect.height() / 2)
+    )
+    const inlined = inlineSvg(this.svgSource, localRect)
+    const image = inlined ?? `<image x="${r(localRect.min.x)}" y="${r(localRect.min.y)}" width="${r(localRect.width())}" height="${r(localRect.height())}" href="${this.dataUrl}"/>`
+    return `<g transform="translate(${r(center.x)} ${r(center.y)}) rotate(${r((this.rotation * 180) / Math.PI)})">${image}</g>`
   }
   translate(d: Vec2) {
     this.rect = this.rect.translate(d)
   }
   transform(t: Transform) {
-    this.rect = this.rect.transform(t)
+    const center = t.transformPoint(this.rect.center())
+    const scale = t.scale
+    const width = this.rect.width() * scale.x
+    const height = this.rect.height() * scale.y
+    this.rotation += t.rotation
+    this.rect = new Aabb(
+      new Vec2(center.x - width / 2, center.y - height / 2),
+      new Vec2(center.x + width / 2, center.y + height / 2)
+    )
+    this.raster = null
+    this.rasterScale = 0
   }
   hitTest(p: Vec2, _c: StrokeHitContext): boolean {
-    return this.rect.extend_by(4).contains(p)
+    const center = this.rect.center()
+    const local = Transform.rotation(-this.rotation, center).transformPoint(p)
+    return this.rect.extend_by(4).contains(local)
   }
   intersectsAabb(box: Aabb): boolean {
-    return box.intersects(this.rect)
+    return box.intersects(this.bounds())
   }
   invertColors() {}
   duplicate(): Stroke {
     const copy = new VectorImageStroke(this.svgSource, this.rect.clone())
     copy.layer = this.layer
     copy.opacity = this.opacity
+    copy.rotation = this.rotation
     return copy
   }
   toJSON(): StrokeJSON {
@@ -255,6 +299,7 @@ export class VectorImageStroke implements Stroke {
       kind: 'vector',
       svg_source: this.svgSource,
       rect: { min: { x: this.rect.min.x, y: this.rect.min.y }, max: { x: this.rect.max.x, y: this.rect.max.y } },
+      rotation: this.rotation,
       opacity: this.opacity,
       layer: this.layer
     }
@@ -263,6 +308,7 @@ export class VectorImageStroke implements Stroke {
     const rect = new Aabb(new Vec2(o.rect.min.x, o.rect.min.y), new Vec2(o.rect.max.x, o.rect.max.y))
     const s = new VectorImageStroke(o.svg_source, rect, o.id)
     s.opacity = o.opacity ?? 1
+    s.rotation = o.rotation ?? 0
     s.layer = o.layer ?? StrokeLayer.Image
     return s
   }

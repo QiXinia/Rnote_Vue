@@ -129,11 +129,13 @@ async function main() {
   }
 
   const desktop = await buildDesktopSnapshot(webSnap)
-  const comps = desktop.stroke_components.map((c: any) => c.value)
+  // Slotmap's index-zero sentinel is intentionally empty in both arrays; test
+  // occupied components separately from that schema-required tombstone.
+  const comps = desktop.stroke_components.map((c: any) => c.value).filter(Boolean)
   const byKind = (k: string) => comps.filter((c: any) => c && c[k])
 
   check('outer component count (7 smooth shapes + 1 rough + brush*2 + text + vector)', comps.length === 12, `got ${comps.length}`)
-  check('chrono components parallel', desktop.chrono_components.length === comps.length)
+  check('chrono components parallel', desktop.chrono_components.length === comps.length + 1)
   check('chrono_counter equals components', desktop.chrono_counter === comps.length)
   check('document config layout', desktop.document.config.layout === 'infinite')
   check('document has bounds', desktop.document.width > 0 && desktop.document.height > 0, JSON.stringify(desktop.document))
@@ -158,7 +160,7 @@ async function main() {
 
   const markerNative = byKind('brushstroke').find((c: any) => c.brushstroke.style.smooth?.pressure_curve === 'const')
   check('marker smooth const style', !!markerNative)
-  const markerChrono = desktop.chrono_components[comps.indexOf(markerNative)].value
+  const markerChrono = desktop.chrono_components[comps.indexOf(markerNative) + 1].value
   check('marker chrono highlighter layer', markerChrono.layer === 'highlighter', JSON.stringify(markerChrono))
 
   const texturedNative = byKind('brushstroke').find((c: any) => c.brushstroke.style.textured)
@@ -171,7 +173,12 @@ async function main() {
     JSON.stringify(texturedNative?.brushstroke?.style)
   )
   const firstSeg = texturedNative.brushstroke.path.segments[0]
-  check('brush path lineto element tags', !!firstSeg.lineto?.end?.pos && typeof firstSeg.lineto.end.pressure === 'number')
+  const firstSegValue = firstSeg?.lineto ?? firstSeg?.quadbezto ?? firstSeg?.cubbezto
+  check(
+    'brush path native segment element tags',
+    !!firstSegValue?.end?.pos && typeof firstSegValue.end.pressure === 'number',
+    JSON.stringify(firstSeg)
+  )
 
   const shapeNative = byKind('shapestroke')
   const tags = shapeNative.map((c: any) => Object.keys(c.shapestroke.shape)[0])

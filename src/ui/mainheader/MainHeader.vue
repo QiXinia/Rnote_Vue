@@ -73,7 +73,7 @@ function toggleSetting(key: 'snapPositions' | 'respectBordersWhenPasting' | 'pen
           <RnoteIcon name="workspaces" />
         </button>
         <button class="btn header-icon" v-tip="t('New Tab')" @click="newTab"><RnoteIcon name="plus" /></button>
-        <Popover icon="tab-overview" button-class="header-icon" align="left" menu-id="overview">
+        <Popover icon="tab-overview" button-class="header-icon" align="left" menu-id="overview" :tooltip="t('Documents')">
           <div class="tab-overview-menu">
             <div class="menu-section-label">{{ t('Documents') }}</div>
             <button
@@ -110,11 +110,11 @@ function toggleSetting(key: 'snapPositions' | 'respectBordersWhenPasting' | 'pen
           <RnoteIcon name="sidebar" />
         </button>
 
-        <Popover icon="canvasmenu" button-class="header-icon" align="right" menu-id="canvasmenu">
+        <Popover icon="canvasmenu" button-class="header-icon" align="right" menu-id="canvasmenu" :tooltip="t('Canvas Menu')">
           <div class="canvas-menu">
             <div class="zoom-quickrow">
               <button class="btn" v-tip="t('Zoom out')" @click="zoomOut"><RnoteIcon name="zoom-out" /></button>
-              <button class="btn zoom-reset" @click="zoomReset">{{ zoomLabel }}</button>
+              <button class="btn zoom-reset" v-tip="t('Reset Zoom')" @click="zoomReset">{{ zoomLabel }}</button>
               <button class="btn" v-tip="t('Zoom in')" @click="zoomIn"><RnoteIcon name="zoom-in" /></button>
               <button class="btn" v-tip="t('Zoom to Page Width')" @click="fitWidth"><RnoteIcon name="fit-width" /></button>
               <button class="btn" v-tip="t('Zoom to Real Size')" @click="realSize"><RnoteIcon name="real-size" /></button>
@@ -135,7 +135,7 @@ function toggleSetting(key: 'snapPositions' | 'respectBordersWhenPasting' | 'pen
           </div>
         </Popover>
 
-        <Popover icon="app-menu" button-class="header-icon" align="right" menu-id="appmenu">
+        <Popover icon="app-menu" button-class="header-icon" align="right" menu-id="appmenu" :tooltip="t('App Menu')">
           <template #default="{ close }">
             <div class="menu-section-label">{{ t('File') }}</div>
             <button class="menu-item" @click="store.newTab(); close()"><RnoteIcon name="tab-new" class="sm" /><span class="menu-text">{{ t('_New') }}</span><span class="accel">Ctrl+T</span></button>

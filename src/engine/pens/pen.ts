@@ -38,6 +38,9 @@ export interface PenContext {
   // selection-interaction bitmap caches (selector pen)
   beginMarquee: () => void
   beginMoveSel: () => void
+  // Begin a cached translation preview for arbitrary strokes (used by the
+  // vertical-space tool, whose moving set is not the active selection).
+  beginMoveStrokes: (ids: number[], moveOverlay?: boolean) => void
   beginTransformSel: () => void
   moveSelect: (dxDoc: number, dyDoc: number) => void
   endSelect: () => void

@@ -21,6 +21,7 @@ function toggle() {
   <div class="check-row" @click="toggle">
     <RnCheckbox
       :model-value="modelValue"
+      :aria-label="title"
       @click.stop
       @update:model-value="emit('update:modelValue', $event)"
     />

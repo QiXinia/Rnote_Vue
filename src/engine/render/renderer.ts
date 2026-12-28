@@ -92,7 +92,30 @@ export class Renderer {
     // over the window bg), then blit the offset snapshot.
     ctx.fillStyle = this.dark ? WORKSPACE_COLOR_DARK : WORKSPACE_COLOR_LIGHT
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
-    ctx.drawImage(this.panCache!, this.panDX * dpr, this.panDY * dpr)
+    const dx = this.panDX * dpr
+    const dy = this.panDY * dpr
+    const width = this.canvas.width
+    const height = this.canvas.height
+    ctx.drawImage(this.panCache!, dx, dy)
+
+    // Repaint only the newly exposed strips from the current camera position.
+    // Previously these were left as flat workspace color until scrolling ended,
+    // making fast scrolls look like the page was lagging behind the pointer.
+    const coveredLeft = Math.max(0, dx)
+    const coveredRight = Math.min(width, width + dx)
+    ctx.save()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.beginPath()
+    if (dx > 0) ctx.rect(0, 0, Math.min(dx, width), height)
+    else if (dx < 0) ctx.rect(Math.max(0, width + dx), 0, Math.min(-dx, width), height)
+    if (coveredRight > coveredLeft) {
+      const coveredWidth = coveredRight - coveredLeft
+      if (dy > 0) ctx.rect(coveredLeft, 0, coveredWidth, Math.min(dy, height))
+      else if (dy < 0) ctx.rect(coveredLeft, Math.max(0, height + dy), coveredWidth, Math.min(-dy, height))
+    }
+    ctx.clip()
+    this.paintScene(ctx, { workspace: true })
+    ctx.restore()
   }
 
   // ---- Selection-interaction bitmap caches ----
@@ -105,6 +128,11 @@ export class Renderer {
   //   * transform (rotate/scale): blit the static layer + redraw only the few
   //                selected strokes
   private selectMode: SelectMode = false
+  private moveIds = new Set<number>()
+  private cachedMoveIds = new Set<number>()
+  private uncachedMoveStrokes: Array<{ stroke: Stroke; bounds: Aabb }> = []
+  private maxUncachedMoveHeight = 0
+  private moveOverlay = true
   private tiles: ContentTiles | null = null
   private lastStoreVersion = -1
   private fullCache: HTMLCanvasElement | null = null
@@ -127,6 +155,11 @@ export class Renderer {
     cc.drawImage(this.canvas, 0, 0)
   }
   beginMarquee() {
+    this.moveIds.clear()
+    this.cachedMoveIds.clear()
+    this.uncachedMoveStrokes = []
+    this.maxUncachedMoveHeight = 0
+    this.moveOverlay = true
     if (!this.fullCache) this.fullCache = document.createElement('canvas')
     // Build a clean full content frame (no overlay) straight from the data, so
     // it never carries stale selection chrome from the previous canvas frame.
@@ -137,14 +170,49 @@ export class Renderer {
     this.selectMode = 'marquee'
   }
   beginMove() {
+    this.beginMoveStrokes([...this.engine.store.selected])
+  }
+  beginMoveStrokes(ids: number[], moveOverlay = true) {
     if (!this.staticCache) this.staticCache = document.createElement('canvas')
     if (!this.selectCache) this.selectCache = document.createElement('canvas')
+    this.moveIds = new Set(ids)
+    this.moveOverlay = moveOverlay
+    const visible = this.engine.camera.visibleDocBounds()
+    // Most moving strokes are rendered once into a transparent cache and then
+    // shifted as a single bitmap every frame. Only cache strokes wholly inside
+    // the viewport: edge/off-screen strokes can be clipped by the cache canvas
+    // and must be drawn directly if the gesture brings them into view.
+    this.cachedMoveIds = new Set()
+    this.uncachedMoveStrokes = []
+    this.maxUncachedMoveHeight = 0
+    for (const id of this.moveIds) {
+      const stroke = this.engine.store.get(id)
+      if (!stroke) continue
+      const bounds = stroke.bounds()
+      const canCache =
+        bounds.min.x >= visible.min.x &&
+        bounds.min.y >= visible.min.y &&
+        bounds.max.x <= visible.max.x &&
+        bounds.max.y <= visible.max.y
+      if (canCache) {
+        this.cachedMoveIds.add(id)
+      } else {
+        this.uncachedMoveStrokes.push({ stroke, bounds })
+        this.maxUncachedMoveHeight = Math.max(this.maxUncachedMoveHeight, bounds.height())
+      }
+    }
+    this.uncachedMoveStrokes.sort((a, b) => a.bounds.min.y - b.bounds.min.y)
     this.buildLayerCaches()
     this.selDX = 0
     this.selDY = 0
     this.selectMode = 'translate'
   }
   beginTransform() {
+    this.moveIds.clear()
+    this.cachedMoveIds.clear()
+    this.uncachedMoveStrokes = []
+    this.maxUncachedMoveHeight = 0
+    this.moveOverlay = true
     if (!this.staticCache) this.staticCache = document.createElement('canvas')
     const cc = this.sized(this.staticCache)
     cc.setTransform(1, 0, 0, 1, 0, 0)
@@ -160,6 +228,11 @@ export class Renderer {
     this.selectMode = false
     this.selDX = 0
     this.selDY = 0
+    this.moveIds.clear()
+    this.cachedMoveIds.clear()
+    this.uncachedMoveStrokes = []
+    this.maxUncachedMoveHeight = 0
+    this.moveOverlay = true
   }
   // Explicit content-tile invalidation: call only when stroke geometry or
   // appearance actually changes (add/remove/transform/import), never for a mere
@@ -211,13 +284,15 @@ export class Renderer {
     // into the static layer while also drawing them into selectCache: dragging
     // a multi-selection showed a ghost at the old position. Build this one-off
     // interaction snapshot directly, partitioning every stroke exactly once.
-    this.drawStrokes(sc, (s) => !this.engine.store.isSelected(s.id))
+    this.drawStrokes(sc, (s) => !this.moveIds.has(s.id))
 
-    // selected layer: transparent, same camera transform, only selected strokes
+    // moving layer: transparent, same camera transform, only strokes belonging
+    // to this gesture (the active selection for SelectorPen, or an arbitrary
+    // insertion region for ToolsPen).
     xc.setTransform(dpr, 0, 0, dpr, 0, 0)
     xc.translate(-cam.offset.x, -cam.offset.y)
     xc.scale(cam.zoom, cam.zoom)
-    this.drawStrokes(xc, (s) => this.engine.store.isSelected(s.id))
+    this.drawStrokes(xc, (s) => this.cachedMoveIds.has(s.id))
   }
   /**
    * Restore the document-to-device transform after compositing a device-pixel
@@ -248,12 +323,43 @@ export class Renderer {
     ctx.drawImage(this.staticCache!, 0, 0)
     ctx.drawImage(this.selectCache!, this.selDX * dpr, this.selDY * dpr)
 
-    // Keep the selection outline and handles attached to the bitmap throughout
-    // the drag. Geometry is deliberately committed only on pointer-up, so shift
-    // the document-space overlay by the preview displacement here.
+    // Strokes which were outside the press-time viewport are not part of the
+    // moving bitmap. Draw only those that have entered the viewport after the
+    // preview translation; this keeps large vertical-space insertions correct
+    // without rebuilding the caches on every pointer event.
+    if (this.uncachedMoveStrokes.length) {
+      const previewOffset = selectionPreviewDocOffset(this.selDX, this.selDY, cam.zoom)
+      const visible = cam.visibleDocBounds().extend_by(80).translate(previewOffset.mul(-1))
+      // The moving set can include thousands of strokes below the insertion
+      // line. Sort its off-screen members once on pointer-down and binary-search
+      // their vertical bounds here, rather than rescanning the entire document
+      // on every animation frame.
+      let low = 0
+      let high = this.uncachedMoveStrokes.length
+      const firstMinY = visible.min.y - this.maxUncachedMoveHeight
+      while (low < high) {
+        const mid = (low + high) >>> 1
+        if (this.uncachedMoveStrokes[mid].bounds.min.y < firstMinY) low = mid + 1
+        else high = mid
+      }
+      this.setDocumentTransform(ctx)
+      ctx.translate(previewOffset.x, previewOffset.y)
+      ctx.save()
+      for (let i = low; i < this.uncachedMoveStrokes.length; i++) {
+        const entry = this.uncachedMoveStrokes[i]
+        if (entry.bounds.min.y > visible.max.y) break
+        if (visible.intersects(entry.bounds)) entry.stroke.draw(ctx, cam.zoom)
+      }
+      ctx.restore()
+    }
+
+    // Keep selection chrome attached to the moved bitmap for SelectorPen. The
+    // vertical-space guide is anchored to the pointer and must remain in place.
     this.setDocumentTransform(ctx)
-    const previewOffset = selectionPreviewDocOffset(this.selDX, this.selDY, cam.zoom)
-    ctx.translate(previewOffset.x, previewOffset.y)
+    if (this.moveOverlay) {
+      const previewOffset = selectionPreviewDocOffset(this.selDX, this.selDY, cam.zoom)
+      ctx.translate(previewOffset.x, previewOffset.y)
+    }
     this.drawDocOverlay?.(ctx)
   }
   private renderTransformSel() {

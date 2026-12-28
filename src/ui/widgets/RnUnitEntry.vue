@@ -78,7 +78,8 @@ watch(
 .ue-num :deep(.num-field) {
   border-radius: 8px 0 0 8px;
 }
-.ue-unit :deep(.select-trigger) {
+.ue-unit :deep(.rn-select) {
+  height: 32px;
   border-radius: 0 8px 8px 0;
   border-left: none;
 }

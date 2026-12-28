@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Color } from '../../compose/style/color'
 import Popover from '../menus/Popover.vue'
 import ColorDialog from '../widgets/ColorDialog.vue'
+
+const { t } = useI18n()
 
 // A self-contained color field with alpha support, mirroring GTK's
 // GtkColorDialogButton. Opens the shared self-drawn ColorDialog.
@@ -16,12 +19,16 @@ function padFg(c: Color) {
   if (c.a === 0) return 'var(--fg)'
   return c.luma() < 0.7 ? '#ffffff' : '#77767b'
 }
+const swatchStyle = computed(() => ({
+  '--swatch-color': current.value.toCss(),
+  color: padFg(current.value)
+}))
 </script>
 
 <template>
-  <Popover align="right" button-class="color-field-trigger" :panel-width="312">
+  <Popover align="right" button-class="color-field-trigger" :panel-width="312" :tooltip="t('Color')">
     <template #trigger="{ open }">
-      <span class="color-swatch" :class="{ checked: open }" :style="{ backgroundColor: current.toCss(), color: padFg(current) }">
+      <span class="color-swatch" :class="{ checked: open }" :style="swatchStyle">
         <span v-if="current.a === 0" class="no-color-slash"></span>
       </span>
     </template>
@@ -48,12 +55,13 @@ function padFg(c: Color) {
   padding: 0;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background-blend-mode: screen;
+  background-color: transparent;
   background-image:
-    linear-gradient(45deg, rgba(15, 15, 15, 0.28) 25%, transparent 25%, transparent 75%, rgba(15, 15, 15, 0.28) 75%, rgba(15, 15, 15, 0.28)),
-    linear-gradient(45deg, rgba(15, 15, 15, 0.28) 25%, transparent 25%, transparent 75%, rgba(15, 15, 15, 0.28) 75%, rgba(15, 15, 15, 0.28));
-  background-size: 16px 16px;
-  background-position: 0 0, 8px 8px;
+    linear-gradient(var(--swatch-color), var(--swatch-color)),
+    repeating-conic-gradient(#cfcfcf 0% 25%, #ffffff 0% 50%);
+  background-size: 100% 100%, 16px 16px;
+  background-position: 0 0, 0 0;
+  background-repeat: no-repeat, repeat;
 }
 .color-swatch.checked {
   border-color: var(--accent);
