@@ -123,7 +123,7 @@ defineExpose({ close: closePopover })
         <div v-if="open" class="popover-backdrop" @click.stop="open = false" @contextmenu.prevent="open = false"></div>
       </Transition>
       <Transition name="popover-panel">
-        <div v-if="open" ref="panelEl" class="popover" :style="popStyle" @click.stop>
+        <div v-if="open" ref="panelEl" class="popover" :style="popStyle" :data-tick="store.uiTick" @click.stop>
           <div v-if="title" class="menu-section-label">{{ title }}</div>
           <slot :close="closePopover" />
         </div>

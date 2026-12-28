@@ -55,10 +55,24 @@ export const initialLocale = resolveInitialLocale()
 // nested-object path separator, which breaks those keys. Resolve flat keys by
 // exact match instead.
 const flatResolver: MessageResolver = (obj, path): PathValue => {
-  if (obj && typeof obj === 'object' && Object.prototype.hasOwnProperty.call(obj, path)) {
-    return (obj as Record<string, PathValue>)[path]
+  if (!obj || typeof obj !== 'object') return null
+  const rec = obj as Record<string, PathValue>
+  // vue-i18n hands back the parsed path (an array once a key contains ".").
+  // First try the original whole key so literal full-stop keys still resolve;
+  // then fall back to a nested lookup for msgctxt-prefixed entries such as
+  // "cursorType.Dot (Medium)", which the catalog normalises into nested objects.
+  const whole = Array.isArray(path) ? path.join('.') : String(path)
+  if (Object.prototype.hasOwnProperty.call(rec, whole)) return rec[whole]
+  const segments = Array.isArray(path) ? path : String(path).split('.')
+  let cur: unknown = rec
+  for (const seg of segments) {
+    if (cur && typeof cur === 'object' && Object.prototype.hasOwnProperty.call(cur, seg)) {
+      cur = (cur as Record<string, unknown>)[String(seg)]
+    } else {
+      return null
+    }
   }
-  return null
+  return typeof cur === 'string' || typeof cur === 'number' ? (cur as PathValue) : null
 }
 
 // GTK uses a leading/embedded underscore to mark the keyboard mnemonic. The web

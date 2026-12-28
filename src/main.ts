@@ -9,6 +9,22 @@ import './styles/adwaita.css'
 // the single-file CDN build (which has no public/ dir).
 import rnoteIconUrl from './assets/rnote-logo.svg'
 
+// A focused native control (checkbox, button, select trigger...) must keep its
+// own Space activation. The canvas controller listens for Space on `window` to
+// implement hold-to-pan and calls preventDefault(), which would otherwise
+// swallow the control's native activation. Stop the event at the window before
+// it reaches that listener (target-level keydown handlers have already run).
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Space') return
+  const target = e.target
+  if (
+    target instanceof Element &&
+    target.closest('button, a, [role="button"], [role="checkbox"], [role="switch"], [role="option"], [role="tab"], summary')
+  ) {
+    e.stopImmediatePropagation()
+  }
+})
+
 // Set the favicon from the bundled asset (works with sub-path base and the
 // inlined single-file CDN build).
 const favicon = document.createElement('link')
